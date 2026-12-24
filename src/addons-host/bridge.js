@@ -26,7 +26,40 @@
     img.onerror = fail
     img.src = src
   })
-  // Draws every canvas and SVG on the page where it stands. Enough for most simulations.
+  // The whole page as it looks now, with its buttons and sliders.
+  const whole = async () => {
+    const copy = document.documentElement.cloneNode(true)
+    const pairs = (names) => [...document.querySelectorAll(names)].map((e, i) => [e, copy.querySelectorAll(names)[i]])
+    for (const [input, twin] of pairs('input, textarea, option')) {
+      if (input.localName === 'textarea') twin.textContent = input.value
+      else if (input.localName === 'option') twin.toggleAttribute('selected', input.selected)
+      else { twin.setAttribute('value', input.value); twin.toggleAttribute('checked', input.checked) }
+    }
+    for (const [canvas, twin] of pairs('canvas')) {
+      const img = document.createElement('img')
+      for (const { name, value } of twin.attributes) if (name !== 'width' && name !== 'height') img.setAttribute(name, value)
+      const look = getComputedStyle(canvas)
+      for (const p of ['display', 'position', 'left', 'top', 'margin', 'width', 'height', 'border-radius', 'background']) img.style.setProperty(p, look.getPropertyValue(p))
+      img.src = canvas.toDataURL()
+      twin.replaceWith(img)
+    }
+    copy.querySelectorAll('script, meta, title').forEach((e) => e.remove())
+    // The root of the picture is the SVG, not <html>.
+    copy.querySelectorAll('style').forEach((e) => { e.textContent = e.textContent.replace(/:root/g, 'html') })
+    copy.style.cssText += `;display:block;width:${innerWidth}px;height:${innerHeight}px;overflow:hidden`
+    const text = new XMLSerializer().serializeToString(copy)
+    const image = await load(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${innerWidth}" height="${innerHeight}"><foreignObject width="${innerWidth}" height="${innerHeight}">${text}</foreignObject></svg>`)}`)
+    const out = document.createElement('canvas')
+    out.width = innerWidth * 2
+    out.height = innerHeight * 2
+    // Safari needs a moment for the pictures inside, so it is drawn twice.
+    for (let i = 0; i < 2; i++) {
+      out.getContext('2d').drawImage(image, 0, 0, out.width, out.height)
+      await new Promise((done) => setTimeout(done, 120))
+    }
+    return out.toDataURL('image/png')
+  }
+  // If that fails: every canvas and SVG on the page where it stands.
   const guess = async () => {
     const out = document.createElement('canvas')
     out.width = innerWidth
@@ -58,7 +91,7 @@
     if (data.type === 'ping') tell({ type: 'pong' })
     if (data.type === 'snapshot') {
       let dataUrl
-      try { dataUrl = await (picture ? picture() : guess()) } catch { /* the app shows a labelled box instead */ }
+      try { dataUrl = await (picture ? picture() : whole().catch(guess)) } catch { /* the app shows a labelled box instead */ }
       tell({ type: 'snapshotResult', requestId: data.requestId, dataUrl })
     }
   })

@@ -327,12 +327,21 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
 }
 
 const CALCULATOR = { kind: 'calculator', params: {} }
+const CALCULATOR_SHAPE = 85 / 40
+const CALCULATOR_KEY = 'calculator-width'
 
 /** A calculator over the slide. It is not part of the deck and is not printed. */
 function FloatingCalculator({ onClose }: { onClose: () => void }) {
-  const height = Math.min(innerHeight - 24, 900)
+  // Half the height of the screen, until someone chooses another size.
+  const [width, setWidth] = useState(() => {
+    const kept = Number(localStorage.getItem(CALCULATOR_KEY)) || innerHeight / 2 / CALCULATOR_SHAPE
+    return Math.round(Math.min(Math.max(kept, 200), (innerHeight - 92) / CALCULATOR_SHAPE))
+  })
   return (
-    <Floating name="Calculator" width={(height - 48) / 2} height={height} onClose={onClose}>
+    <Floating
+      name="Calculator" width={width} shape={CALCULATOR_SHAPE} onClose={onClose}
+      onResize={(w) => { setWidth(w); localStorage.setItem(CALCULATOR_KEY, String(w)) }}
+    >
       <AddonFrame setup={CALCULATOR} />
     </Floating>
   )

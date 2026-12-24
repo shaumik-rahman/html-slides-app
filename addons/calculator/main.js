@@ -2,7 +2,7 @@ import {
   c, CalcError, complexParts, CONSTANTS, CONVERSIONS, CURVES, decimal, dms, evaluate, evaluateBase, exact, factors,
   inBase, isC, roots, simultaneous, solve, statistics, VARS,
 } from './engine.js'
-import { draw, Editor, el, picture } from './editor.js'
+import { draw, Editor, el } from './editor.js'
 
 const $ = (selector) => document.querySelector(selector)
 const NEW = () => ({
@@ -31,6 +31,7 @@ const HEAD = [
   ['Shift', 'SHIFT', 'shift'], ['Alpha', 'ALPHA', 'alpha'], ['Menu', 'MENU', 'menu', 'SETUP', 'setup'], ['On', 'ON', 'on'],
   ['Options', 'OPTN', 'optn'], ['Calc', 'CALC', 'calc', 'SOLVE', 'solve', '=', 't:='], ['Integral', '∫<sub>□</sub><sup>□</sup>', 'p:int', 'd/dx', 'p:diff'], ['x', '<i>x</i>', 't:x', 'Σ', 'p:sum'],
 ]
+const ROUND = { Shift: 's', Alpha: 'a', Menu: 'w', On: 'w' }
 const ROWS = [
   [['Fraction', BOX, 'p:frac', 'a b/c', 'p:mixed'], ['Square root', '√□', 'p:sqrt', '∛', 'cuberoot'], ['Squared', '<i>x</i>²', 'square', '<i>x</i>³ DEC', 'cube'],
     ['Power', '<i>x</i><sup>□</sup>', 'p:pow', 'ⁿ√ HEX', 'p:root'], ['Log to a base', 'log<sub>□</sub>□', 'p:logb', '10ˣ BIN', 'ten'], ['Natural log', 'ln', 't:ln(', 'eˣ OCT', 'exp']],
@@ -40,25 +41,29 @@ const ROWS = [
     ['Close bracket', ')', 't:)', ',', 't:,', '<i>x</i>', 't:x'], ['Exact or decimal', 'S⇔D', 'sd', 'a b/c', 'mixed', '<i>y</i>', 't:y'], ['Add to memory', 'M+', 'mplus', 'M−', 'mminus', 'M', 't:M']],
   [],
   [['7', '7', 't:7', 'CONST', 'const'], ['8', '8', 't:8', 'CONV', 'conv'], ['9', '9', 't:9', 'RESET', 'reset'], ['Delete', 'DEL', 'del'], ['Clear', 'AC', 'ac']],
-  [['4', '4', 't:4'], ['5', '5', 't:5'], ['6', '6', 't:6'], ['Times', '×', 't:×', 'nPr', 't:P', 'GCD', 't:GCD('], ['Divided by', '÷', 't:÷', 'nCr', 't:C#', 'LCM', 't:LCM(']],
-  [['1', '1', 't:1'], ['2', '2', 't:2'], ['3', '3', 't:3'], ['Plus', '+', 't:+', 'Pol', 't:Pol(', 'Int', 't:Int('], ['Minus', '−', 't:−', 'Rec', 't:Rec(', 'Intg', 't:Intg(']],
-  [['0', '0', 't:0', 'Rnd', 't:Rnd('], ['Point', '.', 't:.', 'Ran#', 't:Ran#', 'R.Int', 't:RanInt('], ['Times ten to the power', '×10<sup><i>x</i></sup>', 't:EE', 'π', 't:π', '<i>e</i>', 't:e'],
-    ['Answer', 'Ans', 't:Ans', '%', 't:%', 'PreAns', 't:PreAns'], ['Equals', '=', '=', '≈', 'approx']],
+  [['4', '4', 't:4'], ['5', '5', 't:5'], ['6', '6', 't:6'], ['Times', '×', 't:×', 'nPr', 't:P', '', 't:GCD('], ['Divided by', '÷', 't:÷', 'nCr', 't:C#', '', 't:LCM(']],
+  [['1', '1', 't:1'], ['2', '2', 't:2'], ['3', '3', 't:3'], ['Plus', '+', 't:+', 'Pol', 't:Pol(', '', 't:Int('], ['Minus', '−', 't:−', 'Rec', 't:Rec(', '', 't:Intg(']],
+  [['0', '0', 't:0', 'Rnd', 't:Rnd('], ['Point', '.', 't:.', 'Ran#', 't:Ran#', 'RanInt', 't:RanInt('], ['Times ten to the power', '×10<sup><i>x</i></sup>', 't:EE', 'π', 't:π', '<i>e</i>', 't:e'],
+    ['Answer', 'Ans', 't:Ans', '%', 't:%', '', 't:PreAns'], ['Equals', '=', '=', '≈', 'approx']],
 ]
 const KINDS = { Shift: 'shift', Alpha: 'alpha', Delete: 'strong', Clear: 'strong' }
+const WORDS = ['Answer', 'Times ten to the power']
 const layerKeys = {}
 
 function key([name, label, act, sLabel, sAct, aLabel, aAct]) {
   const button = el('button')
-  button.innerHTML = label
+  const round = ROUND[name]
+  if (!round) button.innerHTML = label
   button.setAttribute('aria-label', name)
   button.onpointerdown = (e) => e.preventDefault() // keep the focus where it is
   button.onclick = () => press(act, sAct, aAct)
   if (act === 'shift' || act === 'alpha') layerKeys[act] = button
   const above = el('span', 'above')
   above.setAttribute('aria-hidden', 'true')
-  above.innerHTML = (sLabel ? `<span class="s">${sLabel}</span>` : '') + (aLabel ? `<span class="a">${aLabel}</span>` : '')
-  return el('div', `key ${/^([\d.]|0)$/.test(label) ? 'digit' : KINDS[name] ?? ''}`, above, button)
+  const [, yellow, blue] = sLabel?.match(/^(.*?)(?: (DEC|HEX|BIN|OCT))?$/) ?? []
+  above.innerHTML = (round ? `<span class="${round}">${label}</span>` : '') + (yellow ? `<span class="s">${yellow}</span>` : '') + (blue ? `<span class="n">${blue}</span>` : '') + (aLabel ? `<span class="a">${aLabel}</span>` : '')
+  if (above.textContent.length > 8) above.classList.add('long')
+  return el('div', `key ${/^[\d.×÷+−=]$/.test(label) ? 'digit' : WORDS.includes(name) ? 'digit word' : KINDS[name] ?? ''}${round ? ' round' : ''}`, above, button)
 }
 function build() {
   const pad = el('div', 'pad')
@@ -70,6 +75,7 @@ function build() {
     b.onclick = () => press(side, side, side)
     pad.append(b)
   }
+  pad.append(el('i'))
   const head = el('div', 'head', ...HEAD.map(key))
   head.children[1].after(pad)
   $('#keys').append(head, ...ROWS.map((row) => el('div', '', ...row.map(key))))
@@ -300,21 +306,23 @@ function prompt(label, value, done, { formula, optional } = {}) {
 const numeric = (v) => { if (typeof v !== 'number') throw new CalcError('Math ERROR'); return v }
 
 /** Things to choose from, by touch, by arrows or by number. */
-function list(title, items, { columns = 1, leave = back } = {}) {
+function list(title, items, { columns = 1, leave = back, icons } = {}) {
   let on = 0
   return {
     draw(view) {
-      const box = el('div', 'list')
+      const box = el('div', icons ? 'list icons' : 'list')
       box.style.setProperty('--columns', columns)
       if (title) box.append(el('h2', '', title))
       items.forEach((item, i) => {
         const b = el('button', i === on ? 'on' : '')
-        b.append(el('span', '', item.label))
+        if (icons) { b.innerHTML = item.icon; b.append(el('small', '', item.key)); b.setAttribute('aria-label', item.label) }
+        else b.append(el('span', '', item.label))
         if (item.detail) b.append(item.detail())
         b.onclick = () => { on = i; item.act?.(); show() }
         box.append(b)
       })
       view.append(box)
+      if (icons) view.append(el('div', 'foot', `${items[on].key}:${items[on].label}`))
       requestAnimationFrame(() => box.querySelector('.on')?.scrollIntoView({ block: 'nearest' }))
     },
     key(act) {
@@ -322,6 +330,11 @@ function list(title, items, { columns = 1, leave = back } = {}) {
       if (act === '=') return items[on].act?.()
       const by = { up: -columns, down: columns, left: columns > 1 ? -1 : -5, right: columns > 1 ? 1 : 5 }[act]
       if (by) on = Math.max(0, Math.min(items.length - 1, on + by))
+      if (icons) {
+        const at = items.findIndex((i) => act === (i.key === 'A' ? 't:(−)' : `t:${i.key}`) || act === `t:${i.key}`)
+        if (at >= 0) items[on = at].act()
+        return undefined
+      }
       const n = Number(act.match(/^t:(\d)$/)?.[1])
       if (n && items[n - 1]) { on = n - 1; items[on].act?.() }
       return undefined
@@ -396,7 +409,7 @@ function grid({ title, heads, side, cells, fixed, readOnly, done }) {
 // ---------------------------------------------------------------- modes
 
 const MODES = {
-  calc: 'Calculate', complex: 'Complex', base: 'Base-N', matrix: 'Matrix', vector: 'Vector', stats: 'Statistics', table: 'Table', equation: 'Equation',
+  calc: 'Calculate', complex: 'Complex', base: 'Base-N', matrix: 'Matrix', vector: 'Vector', stats: 'Statistics', table: 'Table', equation: 'Equation/Func',
 }
 function start(mode) {
   if (s.mode !== mode) { s.row = []; if (typeof s.ans !== 'number') s.ans = 0 }
@@ -405,7 +418,16 @@ function start(mode) {
   screens = [HOME[mode]?.() ?? inputScreen()]
   if ((mode === 'matrix' || mode === 'vector') && !Object.keys(s.tables).some((k) => k.startsWith(mode === 'matrix' ? 'Mat' : 'Vct'))) open(optionsScreen())
 }
-const menuScreen = () => list('', Object.entries(MODES).map(([mode, label], i) => ({ label: `${i + 1}  ${label}`, act: () => { start(mode); save() } })), { columns: 2 })
+const words = (...at) => at.map(([x, y, t]) => `<text x="${x}" y="${y}">${t}</text>`).join('')
+const lines = (d) => `<path d="${d}"/>`
+// The numbers are the ones students know. Distribution and Spreadsheet, 7 and 8, are not here.
+const ICONS = {
+  calc: ['1', words([8, 11, '×'], [24, 11, '÷'], [8, 22, '+'], [24, 22, '−'])], complex: ['2', words([9, 17, '<tspan font-style="italic">i</tspan>']) + lines('M28 5L17 19h13')],
+  base: ['3', words([8, 11, '2'], [24, 11, '8'], [8, 22, '10'], [24, 22, '16'])], matrix: ['4', lines('M6 2H3v20h3M26 2h3v20h-3M10 5h4v5h-4zM18 5h4v5h-4zM10 14h4v5h-4zM18 14h4v5h-4z')],
+  vector: ['5', lines('M6 20V4M3 7l3-3 3 3M6 20h20M23 17l3 3-3 3M6 20L20 6M15 6h5v5')], stats: ['6', lines('M3 21h26M6 21v-6h4v6M12 21V9h4v12M18 21V4h4v17M24 21v-9h3v9')],
+  table: ['9', lines('M4 3h24v18H4zM4 9h24M4 15h24M12 3v18M20 3v18')], equation: ['A', words([16, 11, 'xy'], [16, 22, '=0'])],
+}
+const menuScreen = () => list('', Object.entries(MODES).map(([mode, label]) => ({ key: ICONS[mode][0], icon: `<svg viewBox="0 0 32 24" aria-hidden="true">${ICONS[mode][1]}</svg>`, label, act: () => { start(mode); save() } })), { columns: 4, icons: true })
 
 const HOME = {
   stats: () => list('Statistics', [{ label: '1  One list of numbers', act: () => stats('one') },
@@ -497,6 +519,7 @@ function define(kind) {
 // ---------------------------------------------------------------- lists of things to insert
 
 const pick = (...tokens) => tokens.map((t) => ({ label: t.replace(/\($/, ''), act: () => insert(`t:${t}`) }))
+const numbered = (items) => items.map((item, i) => ({ ...item, label: `${i + 1}:${item.label}` }))
 function optionsScreen() {
   const kind = { matrix: 'Mat', vector: 'Vct' }[s.mode]
   const items = {
@@ -506,7 +529,9 @@ function optionsScreen() {
     vector: [{ label: 'Set or change', act: () => define('Vct') }, ...pick('VctA', 'VctB', 'VctC', 'VctD', 'VctAns', '·', 'Angle(', 'UnitV(')],
   }[s.mode] ?? []
   const name = kind ? (kind === 'Mat' ? 'Matrix' : 'Vector') : MODES[s.mode]
-  return list(items.length ? name : 'Hyperbolic', [...items, ...(s.mode === 'base' ? [] : pick('sinh(', 'cosh(', 'tanh(', 'sinh⁻¹(', 'cosh⁻¹(', 'tanh⁻¹('))], { columns: 3 })
+  const hyperbolic = { label: 'Hyperbolic Func', act: () => open(list('', numbered(pick('sinh(', 'cosh(', 'tanh(', 'sinh⁻¹(', 'cosh⁻¹(', 'tanh⁻¹(')), { columns: 2 })) }
+  if (!items.length) return list('', numbered([hyperbolic, ...pick('GCD(', 'LCM(', 'Int(', 'Intg(', 'PreAns')]), { columns: 2 })
+  return list(name, [...items, ...(s.mode === 'base' ? [] : [hyperbolic])], { columns: 3 })
 }
 const constantsScreen = () => list('Constants', CONSTANTS.map(([v, , name]) => ({ label: name, detail: () => el('span', '', v), act: () => insert(`t:${v}`) })))
 const conversionsScreen = () => list('Convert units', CONVERSIONS.map((v) => ({ label: v.replace('▸', ' ▸ '), act: () => insert(`t:${v}`) })), { columns: 2 })
@@ -516,15 +541,18 @@ function setupScreen() {
   const set = (change) => () => { Object.assign(s, change); screens.length = 1; save() }
   const digits = (kind, from) => () => open(list('How many digits?', Array.from({ length: 10 }, (_, i) => ({ label: String(i + from), act: set({ format: { kind, n: i + from } }) })), { columns: 5 }))
   const { kind, n } = s.format
-  const mark = (on, label) => `${on ? '●' : '○'} ${label}`
-  return list('Settings', [
-    { label: mark(s.angle === 'deg', 'Degrees'), act: set({ angle: 'deg' }) }, { label: mark(s.angle === 'rad', 'Radians'), act: set({ angle: 'rad' }) },
-    { label: mark(s.angle === 'gra', 'Gradians'), act: set({ angle: 'gra' }) }, { label: mark(s.out === 'exact', 'Answers: ½, √, π'), act: set({ out: 'exact' }) },
-    { label: mark(s.out === 'decimal', 'Answers: decimal'), act: set({ out: 'decimal' }) }, { label: mark(kind === 'fix', kind === 'fix' ? `Fix ${n}` : 'Fix'), act: digits('fix', 0) },
-    { label: mark(kind === 'sci', kind === 'sci' ? `Sci ${n}` : 'Sci'), act: digits('sci', 1) }, { label: mark(kind === 'norm' && n === 1, 'Norm 1'), act: set({ format: { kind: 'norm', n: 1 } }) },
-    { label: mark(kind === 'norm' && n === 2, 'Norm 2'), act: set({ format: { kind: 'norm', n: 2 } }) }, { label: mark(!s.polar, 'Complex a+bi'), act: set({ polar: false }) },
-    { label: mark(s.polar, 'Complex r∠θ'), act: set({ polar: true }) },
-  ], { columns: 2 })
+  const mark = (on, label) => `${label}${on ? '  ◂' : ''}`
+  const choose = (title, items) => ({ label: title, act: () => open(list('', numbered(items))) })
+  // In the order students know: SHIFT MENU 2 1 is degrees.
+  return list('', numbered([
+    choose('Input/Output', [{ label: mark(s.out === 'exact', 'MathI/MathO'), act: set({ out: 'exact' }) }, { label: mark(s.out === 'decimal', 'MathI/DecimalO'), act: set({ out: 'decimal' }) }]),
+    choose('Angle Unit', [['deg', 'Degree'], ['rad', 'Radian'], ['gra', 'Gradian']].map(([angle, label]) => ({ label: mark(s.angle === angle, label), act: set({ angle }) }))),
+    choose('Number Format', [
+      { label: mark(kind === 'fix', kind === 'fix' ? `Fix ${n}` : 'Fix'), act: digits('fix', 0) }, { label: mark(kind === 'sci', kind === 'sci' ? `Sci ${n}` : 'Sci'), act: digits('sci', 1) },
+      { label: mark(kind === 'norm' && n === 1, 'Norm 1'), act: set({ format: { kind: 'norm', n: 1 } }) }, { label: mark(kind === 'norm' && n === 2, 'Norm 2'), act: set({ format: { kind: 'norm', n: 2 } }) },
+    ]),
+    choose('Complex', [{ label: mark(!s.polar, 'a+bi'), act: set({ polar: false }) }, { label: mark(s.polar, 'r∠θ'), act: set({ polar: true }) }]),
+  ]))
 }
 
 // ---------------------------------------------------------------- the display
@@ -594,4 +622,3 @@ HtmlSlides.start(({ params, state }) => {
     show()
   }
 })
-HtmlSlides.snapshot(() => picture($('#case')))

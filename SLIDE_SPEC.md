@@ -54,7 +54,7 @@ Copy the whole `font-family` value, including the Bengali font, even for an Engl
 
 | `data-addon` | `data-params` |
 |---|---|
-| `calculator` | A scientific calculator, twice as tall as wide, e.g. 460px by 920px. Optional: `{"angle":"deg"}` or `{"angle":"rad"}` |
+| `calculator` | A scientific calculator, a little more than twice as tall as wide, e.g. 256px by 544px. Optional: `{"angle":"deg"}` or `{"angle":"rad"}` |
 | `model3d` | `{"describe":"cutaway of a centrifugal pump","autoRotate":true}`. Describe the model wanted; the user attaches the file in the app |
 | `simulation` | `{"src":"gas-box"}` for the built-in one. For any other, `{"describe":"what it should show"}`; the user attaches it in the app |
 | `phet` | `{"url":"https://phet.colorado.edu/sims/html/..."}`. Only if the user gives the address. Never make one up |

@@ -53,6 +53,9 @@ export async function drawPages(root: HTMLElement, deck: Deck, { indexes, ink, o
   return pages
 }
 
+/** Safari does not print on the page size that a page asks for. */
+export const printsWrong = /^((?!chrom|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent)
+
 /** Open the browser's print window with one slide on each page. */
 export async function printDeck(deck: Deck, options: PageOptions) {
   const root = document.createElement('div')

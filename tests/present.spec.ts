@@ -197,6 +197,37 @@ test('the PDF has one page per slide, selectable text and the writing in place',
   await expect(page.getByRole('button', { name: 'Print 2 pages' })).toBeEnabled()
 })
 
+test.describe('in Safari', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15' })
+  test('the PDF is made without the print window, one full slide on each page', async ({ page, context }) => {
+    const ink = '{"version":1,"ink":{"s2":[{"tool":"rect","color":"#ff0000","size":20,"points":[[1700,900,0.5],[1880,1040,0.5]]}]}}'
+    await page.addInitScript(() => { window.print = () => { throw new Error('printed') } })
+    await open(page, deck(slide('s1', text('a', 'left:100px;top:100px', 'পদার্থবিজ্ঞান')) + slide('s2', '<div class="block" id="b" data-type="shape" style="left:0;top:0;width:960px;height:540px;background:#00f"></div>')).replace('</main>', `</main><script type="application/json" id="deck-data">${ink}</script>`))
+    const download = page.waitForEvent('download')
+    await menu(page, 'File', 'Save as PDF')
+    await page.getByRole('button', { name: 'Save 2 pages' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('T.pdf')
+    await file.saveAs('test-results/safari.pdf')
+    const pdf = readFileSync('test-results/safari.pdf')
+    const words = pdf.toString('latin1')
+    expect(words).toContain('/Count 2')
+    expect(words.match(/MediaBox\[0 0 1440 810\]/g)).toHaveLength(2)
+    // Look at the second page's picture: a blue quarter, white, and the writing.
+    const from = words.lastIndexOf('\xff\xd8\xff')
+    const other = await context.newPage()
+    const colors = await other.evaluate(async (src) => {
+      const img = new Image()
+      img.src = src
+      await img.decode()
+      const g = Object.assign(document.createElement('canvas'), { width: 1920, height: 1080 }).getContext('2d')!
+      g.drawImage(img, 0, 0, 1920, 1080)
+      return [[940, 520], [980, 560], [1700, 970]].map(([x, y]) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3).map((v) => (v > 200 ? 1 : v < 60 ? 0 : 0.5)))
+    }, `data:image/jpeg;base64,${pdf.subarray(from).toString('base64')}`)
+    expect(colors).toEqual([[0, 0, 1], [1, 1, 1], [1, 0, 0]])
+  })
+})
+
 test('the exported file opens by itself, offline, with steps and writing', async ({ page, context }) => {
   await open(page, example.replace('</main>', '</main><script type="application/json" id="deck-data">{"version":1,"ink":{"s1":[{"tool":"pen","color":"#ff0000","size":10,"points":[[100,900,0.5],[600,950,0.5]]}]}}</script>'))
   const download = page.waitForEvent('download')

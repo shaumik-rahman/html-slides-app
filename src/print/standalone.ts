@@ -12,7 +12,7 @@ const dataUrl = (blob: Blob) =>
   })
 
 /** The app's fonts that this deck needs, written into the CSS itself. */
-async function fontCss(look: string, words: string): Promise<string> {
+export async function fontCss(look: string, words: string): Promise<string> {
   const letters = [...new Set(words)].map((c) => c.codePointAt(0)!)
   const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSFontFaceRule)
   const wanted = rules.filter(({ style }) => {

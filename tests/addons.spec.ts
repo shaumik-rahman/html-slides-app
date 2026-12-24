@@ -36,9 +36,9 @@ test('the calculator works by touch and keys, and remembers after saving', async
   for (const k of ['*', '3', 'Enter']) await calc.locator('body').press(k)
   await expect(answer).toHaveText('15')
   await page.screenshot({ path: 'test-results/calculator.png' })
-  await press('Menu', '8', '4', '1', 'Equals', 'Negative', '5', 'Equals', '6', 'Equals', 'Equals')
+  await press('Menu', 'Negative', '4', '1', 'Equals', 'Negative', '5', 'Equals', '6', 'Equals', 'Equals')
   await expect(calc.locator('.list button').first()).toContainText('3')
-  await press('Shift', 'Menu', '2')
+  await press('Shift', 'Menu', '2', '2')
   await press('Menu', '1')
   await page.getByRole('button', { name: 'Stop presenting' }).click()
   await open(page, await saved(page))
@@ -172,10 +172,41 @@ test('the calculator also floats over the slide', async ({ page }) => {
   const calc = page.locator('.floating')
   await calc.frameLocator('iframe').getByRole('button', { name: '7', exact: true }).click()
   const before = (await calc.boundingBox())!
-  await drag(page, [before.x + 60, before.y + 20], [before.x + 160, before.y + 70])
+  await drag(page, [before.x + 124, before.y + 20], [before.x + 224, before.y + 70])
   expect((await calc.boundingBox())!.x).toBeCloseTo(before.x + 100, 0)
   await page.getByRole('button', { name: 'Close calculator' }).click()
   await expect(calc).toHaveCount(0)
+})
+
+test('the floating calculator starts at half the screen and can be resized', async ({ page }) => {
+  await open(page, deck(slide('s1', text('t', 'left:100px;top:100px'))))
+  await present(page)
+  const start = async () => {
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('toolbar').getByRole('button', { name: 'Calculator' }).click()
+  }
+  await start()
+  const calc = page.locator('.floating')
+  const size = async () => (await calc.boundingBox())!
+  const first = await size()
+  expect(Math.abs(first.height - 48 - page.viewportSize()!.height / 2) / first.height).toBeLessThan(0.15)
+  await page.getByRole('button', { name: 'Bigger' }).click()
+  expect((await size()).width).toBeCloseTo(first.width * 1.15, -1)
+  const grip = (await page.locator('.resize').boundingBox())!
+  const before = await size()
+  await drag(page, [grip.x + 20, grip.y + 20], [grip.x + 60, grip.y + 60])
+  const after = await size()
+  expect(after.width).toBeGreaterThan(before.width + 15)
+  expect((after.height - 48) / after.width).toBeCloseTo(85 / 40, 1)
+  // Never larger than the screen, and the size is kept for next time.
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Bigger' }).click()
+  const most = await size()
+  expect(most.y).toBeGreaterThanOrEqual(0)
+  expect(most.y + most.height).toBeLessThanOrEqual(page.viewportSize()!.height)
+  await page.screenshot({ path: 'test-results/calculator-big.png' })
+  await page.getByRole('button', { name: 'Close calculator' }).click()
+  await start()
+  expect((await size()).width).toBeCloseTo(most.width, 0)
 })
 
 test('after one visit the app opens and works without the internet', async ({ page, context }) => {

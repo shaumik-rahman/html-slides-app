@@ -189,6 +189,7 @@ The edits needed to fix a deck before class. The rest are in Phase 5.
 **Done when**
 - [x] Page count matches slide count, with no blank pages.
 - [x] English slide text can be selected and searched in the PDF.
+- [x] In Safari the app makes the PDF itself (`src/print/pdf.ts`), because Safari prints on A4 whatever page size is asked for. Its pages are pictures, so their text cannot be selected.
 - [ ] Bangla looks correct on every page, using the bundled fonts. Searching or copying Bangla from the PDF is not promised: in a Chrome test, stray spaces appeared inside words such as ক্ষুদ্র.
 - [x] Ink lines up with the slide content exactly.
 

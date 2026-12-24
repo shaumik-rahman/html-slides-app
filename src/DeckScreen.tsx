@@ -13,7 +13,7 @@ import { Editor, type EditorHandle } from './editor/Editor'
 import { Panel } from './editor/Panel'
 import type { TextEdit } from './editor/text'
 import { useHistory } from './history'
-import { printDeck, readRange } from './print/pages'
+import { printDeck, printsWrong, readRange } from './print/pages'
 import { openNotes } from './stage/Notes'
 import { Present } from './stage/Present'
 import { Thumbnails } from './stage/Thumbnails'
@@ -405,18 +405,21 @@ function ExportDialog({ deck, kind, onError, onClose }: { deck: Deck; kind: 'pdf
   const [boards, setBoards] = useState(true)
   const [range, setRange] = useState('')
   const [progress, setProgress] = useState('')
+  const prints = kind === 'pdf' && !printsWrong
   const picked = readRange(range, deck.slides.length)
   const indexes = picked?.filter((i) => boards || !deck.slides[i].dataset.board) ?? []
   const run = async () => {
     setProgress('Preparing…')
     const options = { indexes, ink, onProgress: (done: number, of: number) => setProgress(`Preparing slide ${Math.min(done + 1, of)} of ${of}…`) }
     try {
-      if (kind === 'pdf') await printDeck(deck, options)
+      if (prints) await printDeck(deck, options)
       else {
-        const { standaloneHtml } = await import('./print/standalone')
+        const file = kind === 'pdf'
+          ? await (await import('./print/pdf')).pdfFile(deck, options)
+          : new Blob([await (await import('./print/standalone')).standaloneHtml(deck, options)], { type: 'text/html' })
         const link = document.createElement('a')
-        link.href = URL.createObjectURL(new Blob([await standaloneHtml(deck, options)], { type: 'text/html' }))
-        link.download = `${deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'slides'} (to view).html`
+        link.href = URL.createObjectURL(file)
+        link.download = `${deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'slides'}${kind === 'pdf' ? '.pdf' : ' (to view).html'}`
         link.click()
         setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
       }
@@ -428,7 +431,9 @@ function ExportDialog({ deck, kind, onError, onClose }: { deck: Deck; kind: 'pdf
   }
   return (
     <Dialog title={kind === 'pdf' ? 'Save as PDF' : 'Export to open without this app'} onClose={onClose}>
-      <p>{kind === 'pdf'
+      <p>{kind === 'pdf' && !prints
+        ? 'You get a PDF file with one slide on each page.'
+        : prints
         ? 'The browser\'s print window opens next. Choose "Save as PDF" there.'
         : 'You get one HTML file that opens in any browser, for showing only. Simulations become pictures. Keep your own deck file for editing.'}</p>
       <label className="check"><input type="checkbox" checked={ink} onChange={(e) => setInk(e.target.checked)} /> Include my writing</label>
@@ -438,7 +443,7 @@ function ExportDialog({ deck, kind, onError, onClose }: { deck: Deck; kind: 'pdf
       </label>
       {!picked && <p className="warn">Write slide numbers from 1 to {deck.slides.length}, such as 1-3, 5.</p>}
       <div className="row">
-        <button className="primary" disabled={!indexes.length || !!progress} onClick={run}>{progress || (kind === 'pdf' ? `Print ${indexes.length} ${indexes.length === 1 ? 'page' : 'pages'}` : 'Export')}</button>
+        <button className="primary" disabled={!indexes.length || !!progress} onClick={run}>{progress || (prints ? `Print ${indexes.length} ${indexes.length === 1 ? 'page' : 'pages'}` : kind === 'pdf' ? `Save ${indexes.length} ${indexes.length === 1 ? 'page' : 'pages'}` : 'Export')}</button>
         <button onClick={onClose}>Cancel</button>
       </div>
     </Dialog>
