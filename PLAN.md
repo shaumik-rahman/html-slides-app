@@ -26,7 +26,7 @@ The app is a set of static files on an HTTPS web address that colleagues open in
 - **Bangla:** Unicode text only, with Noto Sans Bengali and Noto Serif Bengali bundled next to the Latin fonts. All are under the Open Font License. Give KaTeX the same Bangla font as a fallback, because its own fonts have no Bangla letters. Text in the old Bijoy (non-Unicode) encoding turns into gibberish, so warn when pasted text looks like it.
 - **Browser:** Chrome or Edge on Windows first. Saving in place uses the File System Access API; where that is missing, fall back to download.
 - **Shared computers:** several colleagues may use the same smart board. Label autosaved copies with deck name and time, never open one without asking, and provide **Clear decks from this computer**.
-- **Hosting:** Vercel for now, project `html-slides-app`. Vercel builds with `npm run build` and serves `dist`.
+- **Hosting:** Vercel for now, project `html-slides-app`, at https://html-slides-app.vercel.app. Every push to `main` in the private GitHub repository `shaumik-rahman/html-slides-app` publishes the site. Vercel builds with `npm run build` and serves `dist`.
 - **Offline:** bundle every library. After the first load, the app must work with no internet (completed in Phase 7).
 
 | Need | Library |
