@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pen test</title>
+    <style>
+      body { margin: 0; font: 20px/1.4 Inter, sans-serif; color: #17231f; background: #fff; overflow: hidden; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+      header { position: fixed; left: 0; right: 0; top: 0; padding: 14px 20px; background: #eef1f0; border-bottom: 1px solid #cfd8d4; }
+      h1 { margin: 0 0 10px; font-size: 22px; }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; }
+      button, a { font: inherit; min-height: 56px; padding: 0 20px; border: 1px solid #cfd8d4; border-radius: 8px; background: #fff; color: inherit; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none; }
+      button[aria-pressed="true"] { background: #0b5d45; color: #fff; }
+      #live { position: fixed; left: 20px; bottom: 20px; margin: 0; padding: 12px 16px; background: #17231f; color: #fff; border-radius: 8px; pointer-events: none; white-space: pre-line; font-size: 18px; }
+      textarea { position: fixed; inset: auto 20px 20px auto; width: min(620px, 60vw); height: 260px; font: 14px/1.5 monospace; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <header>
+      <h1 id="ask"></h1>
+      <div class="row">
+        <button data-part="pen">1. Pen</button>
+        <button data-part="finger">2. Finger</button>
+        <button data-part="palm">3. Pen with palm resting</button>
+        <button id="copy">Copy results</button>
+        <button id="clear">Clear</button>
+        <a href="/">Back to slides</a>
+      </div>
+    </header>
+    <p id="live">Touch the board to start.</p>
+    <textarea id="results" readonly hidden aria-label="Results"></textarea>
+    <script type="module" src="/src/pen-test.ts"></script>
+  </body>
+</html>
