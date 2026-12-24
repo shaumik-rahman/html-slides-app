@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef } from 'react'
 import type { Deck } from '../deck/load'
 import { InkLayer } from '../ink/InkLayer'
-import { Stage } from './stage'
+import { SLIDE_W, Stage } from './stage'
 
 interface StillProps { deck: Deck; index: number }
 
@@ -9,14 +9,24 @@ interface StillProps { deck: Deck; index: number }
 const Still = memo(
   ({ deck, index }: StillProps) => {
     const host = useRef<HTMLDivElement>(null)
+    const box = useRef<HTMLDivElement>(null)
     const stage = useRef<Stage>(null)
     useLayoutEffect(() => {
       stage.current ??= new Stage(host.current!)
       stage.current.update(deck, (i) => i === index)
       stage.current.show(index)
     })
+    // Not done in CSS: dividing two lengths there goes wrong in Safari.
+    useLayoutEffect(() => {
+      const el = box.current!
+      const fit = () => { (el.firstElementChild as HTMLElement).style.transform = `scale(${el.clientWidth / SLIDE_W})` }
+      fit()
+      const watch = new ResizeObserver(fit)
+      watch.observe(el)
+      return () => watch.disconnect()
+    }, [])
     return (
-      <div className="still">
+      <div className="still" ref={box}>
         <div className="slide-space">
           <div className="slide-host" ref={host} />
           <InkLayer strokes={deck.data.ink[deck.slides[index].id]} />

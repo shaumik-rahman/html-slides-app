@@ -34,7 +34,7 @@ The app is a set of static files on an HTTPS web address that colleagues open in
 |---|---|
 | Smooth ink | `perfect-freehand` |
 | Equations | `katex` |
-| Calculator engine | `mathjs` |
+| Calculator engine | Own reader in `addons/calculator/engine.js`: textbook entry, exact answers, no `eval` |
 | 3D models | `@google/model-viewer` with `three` |
 | HTML cleaning | `dompurify` |
 | Tests | `playwright` |
@@ -165,7 +165,7 @@ The edits needed to fix a deck before class. The rest are in Phase 5.
 
 ### Phase 3: Annotate
 
-- Tools: pen, highlighter, stroke eraser, line, arrow, rectangle, ellipse, laser pointer (never saved).
+- Tools: pen, highlighter, eraser (whole strokes or only the part rubbed, adjustable size), timer, line, arrow, rectangle, ellipse, laser pointer (never saved).
 - Draw the live stroke on a canvas for speed, then store it as an SVG path in slide coordinates.
 - Use Pointer Events with `getCoalescedEvents()` and `touch-action: none`.
 - Follow what the pen test page showed. Many smart boards report a pen as touch, so unless the test says otherwise, let fingers draw by default. After a real pen is detected, ignore touch while drawing.
@@ -208,7 +208,7 @@ The edits needed to fix a deck before class. The rest are in Phase 5.
 
 Build the host and `_template` first, then one add-on at a time. Then replace the PDF placeholders with snapshots, and make printing wait for them.
 
-1. **Calculator:** scientific keypad and keyboard input, degrees / radians, history, `Ans`. Evaluate with mathjs, never `eval`.
+1. **Calculator:** laid out and typed like the scientific calculators students use: fractions and roots as written, exact answers, and modes for complex numbers, base-N, matrices, vectors, statistics, tables and equations. No brand names. Never `eval`.
 2. **3D model:** the user attaches a GLB file, which is saved in the deck; rotate, zoom, auto-rotate. Start with GLB files that are not Draco-compressed, because Draco makes the viewer download a decoder.
 3. **Simulation:** runs one self-contained HTML file. Write a short `ADDON_SPEC.md` so an AI can produce simulations to order. Build `gas-box` as the first example.
 4. **PhET (optional):** embed by web address in a normal iframe. The app cannot take a snapshot of another website, so let the user add a screenshot for the PDF. Needs internet. Terms depend on the simulation's date: those released before 29 March 2026 are CC BY 4.0, with attribution shown. Check newer ones at https://phet.colorado.edu/en/licensing

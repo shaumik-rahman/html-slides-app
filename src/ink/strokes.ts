@@ -1,6 +1,7 @@
 import { getStroke } from 'perfect-freehand'
 
-export type Tool = 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse'
+/** 'path' is what is left of a shape after part of it was rubbed out. */
+export type Tool = 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'path'
 /** x and y in slide pixels, and pressure from 0 to 1. */
 export type Point = [number, number, number]
 
@@ -13,7 +14,7 @@ export interface Stroke {
   pressure?: boolean
 }
 
-const TOOLS: Tool[] = ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse']
+const TOOLS: Tool[] = ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'path']
 
 /** Read saved ink, leaving out anything damaged. */
 export function readInk(value: unknown): Record<string, Stroke[]> {
@@ -59,13 +60,13 @@ export function pathOf(s: Stroke, finished = true): string {
       }
       return `${d}L${n(x1)} ${n(y1)}`
     }
+    case 'path':
+      return `M${s.points.map(([x, y]) => `${n(x)} ${n(y)}`).join('L')}`
     case 'line':
       return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}`
     case 'arrow': {
-      const angle = Math.atan2(y1 - y0, x1 - x0)
-      const head = Math.min(Math.max(28, s.size * 4), Math.hypot(x1 - x0, y1 - y0))
-      const wing = (turn: number) => `${n(x1 - head * Math.cos(angle + turn))} ${n(y1 - head * Math.sin(angle + turn))}`
-      return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}M${wing(0.5)}L${n(x1)} ${n(y1)}L${wing(-0.5)}`
+      const [a, b] = wings(s)
+      return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}M${n(a[0])} ${n(a[1])}L${n(x1)} ${n(y1)}L${n(b[0])} ${n(b[1])}`
     }
     case 'rect':
       return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`
@@ -76,6 +77,16 @@ export function pathOf(s: Stroke, finished = true): string {
       return `M${n(Math.min(x0, x1))} ${n(cy)}a${n(rx)} ${n(ry)} 0 1 0 ${n(rx * 2)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-rx * 2)} 0Z`
     }
   }
+}
+
+/** The two ends of an arrow's head. */
+function wings(s: Stroke): [Point, Point] {
+  const [x0, y0] = s.points[0]
+  const [x1, y1] = s.points.at(-1)!
+  const angle = Math.atan2(y1 - y0, x1 - x0)
+  const head = Math.min(Math.max(28, s.size * 4), Math.hypot(x1 - x0, y1 - y0))
+  const wing = (turn: number): Point => [x1 - head * Math.cos(angle + turn), y1 - head * Math.sin(angle + turn), 0.5]
+  return [wing(0.5), wing(-0.5)]
 }
 
 export const widthOf = (s: Stroke) => (s.tool === 'highlighter' ? s.size * 4 : s.size)
@@ -96,6 +107,63 @@ export function touches(s: Stroke, a: Point, b: Point, radius: number): boolean 
   const line = edgePoints(s)
   if (line.length === 1) return distance(line[0], a, b) < reach
   return line.some((p, i) => i > 0 && segmentsNear(line[i - 1], p, a, b, reach))
+}
+
+const STEP = 3
+
+/**
+ * Rub out only what the eraser covers while it moves from a to b. Returns the
+ * pieces that are left, or the same stroke when it was not touched.
+ */
+export function cut(s: Stroke, a: Point, b: Point, radius: number): Stroke[] {
+  if (!touches(s, a, b, radius)) return [s]
+  // The new ends are round, so the middle line is cut a little further out.
+  const reach = radius + widthOf(s) * 0.4
+  const [tip] = s.points.slice(-1)
+  const lines = s.tool === 'arrow' ? [s.points, [wings(s)[0], tip, wings(s)[1]]] : [s.tool === 'pen' ? firm(s) : edgePoints(s)]
+  const pieces: Point[][] = []
+  let changed = false
+  for (const line of lines) {
+    let piece: Point[] = []
+    const end = () => { if (piece.length > 1 || (piece.length && line.length === 1)) pieces.push(piece); piece = [] }
+    let before: Point | undefined
+    line.forEach((p, i) => {
+      const from = line[i - 1] ?? p
+      const count = Math.max(1, Math.ceil(Math.hypot(p[0] - from[0], p[1] - from[1]) / STEP))
+      for (let k = i ? 1 : count; k <= count; k++) {
+        const t = k / count
+        const at: Point = k === count ? p : [from[0] + (p[0] - from[0]) * t, from[1] + (p[1] - from[1]) * t, from[2] + (p[2] - from[2]) * t]
+        if (distance(at, a, b) < reach) {
+          changed = true
+          if (before && piece.at(-1) !== before) piece.push(before)
+          before = undefined
+          end()
+        } else {
+          if (k === count || !piece.length) piece.push(at)
+          before = at
+        }
+      }
+    })
+    end()
+  }
+  if (!changed) return [s]
+  const kept = s.tool === 'pen' ? { ...s, pressure: true } : s.tool === 'highlighter' ? s : { ...s, tool: 'path' as const }
+  return pieces.map((points) => ({ ...kept, points: points.map(([x, y, p]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(p * 100) / 100]) }))
+}
+
+/**
+ * A pen line drawn without pressure gets its width from speed. Fix those widths
+ * as pressure, so the pieces of a cut line stay as thick as they were.
+ */
+function firm(s: Stroke): Point[] {
+  if (s.pressure) return s.points
+  let now = 0.25
+  return s.points.map((p, i) => {
+    const q = s.points[i - 1] ?? p
+    const speed = Math.min(1, Math.hypot(p[0] - q[0], p[1] - q[1]) / s.size)
+    now = Math.min(1, now + (Math.min(1, 1 - speed) - now) * speed * 0.275)
+    return [p[0], p[1], 0.5 - (0.25 / 0.55) * (0.5 - now)]
+  })
 }
 
 function edgePoints(s: Stroke): Point[] {

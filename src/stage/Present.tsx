@@ -4,13 +4,15 @@ import { addBoard, BOARDS, setData } from '../deck/edit'
 import type { Deck } from '../deck/load'
 import { placeAddons } from '../editor/geometry'
 import type { History } from '../history'
-import { InkPad, type Mode } from '../ink/InkPad'
+import { type Eraser, InkPad, type Mode } from '../ink/InkPad'
 import type { Stroke } from '../ink/strokes'
 import { Icon, type IconName, useDismiss } from '../ui'
+import { Floating } from './Floating'
 import { useNotesLink } from './Notes'
 import { type SlideHandle, SlideView } from './SlideView'
 import { Thumbnails } from './Thumbnails'
 import { stepsOf } from './stage'
+import { Timer } from './Timer'
 
 interface Props {
   history: History<Deck>
@@ -25,15 +27,29 @@ interface Props {
 
 const SHIFT_STEP = 0.05
 const SHIFT_MAX = 0.35
-const COLORS = { '#e5383b': 'Red', '#ffd60a': 'Yellow', '#ffffff': 'White', '#111111': 'Black', '#3a86ff': 'Blue', '#2bb673': 'Green' }
-const SIZES = { 4: 'Thin', 8: 'Medium', 16: 'Thick' }
-const SHAPES: { mode: Mode; name: string }[] = [
-  { mode: 'line', name: 'Line' }, { mode: 'arrow', name: 'Arrow' }, { mode: 'rect', name: 'Rectangle' }, { mode: 'ellipse', name: 'Ellipse' }, { mode: 'laser', name: 'Laser pointer' },
+const ERASER_MIN = 8
+const ERASER_MAX = 120
+const COLORS = {
+  '#e5383b': 'Red', '#ff8c1a': 'Orange', '#ffd60a': 'Yellow', '#a4de02': 'Lime', '#2bb673': 'Green', '#14b8a6': 'Teal',
+  '#22d3ee': 'Sky', '#3a86ff': 'Blue', '#1e40af': 'Navy', '#8b5cf6': 'Purple', '#d946ef': 'Magenta', '#ff6fa8': 'Pink',
+  '#ffc9a3': 'Peach', '#92400e': 'Brown', '#ffffff': 'White', '#cbd5e1': 'Light grey', '#64748b': 'Grey', '#111111': 'Black',
+}
+const SIZES = { 2: 'Very thin', 4: 'Thin', 8: 'Medium', 16: 'Thick', 28: 'Very thick' }
+const SHAPES: { mode: Mode; name: string; icon: IconName }[] = [
+  { mode: 'line', name: 'Line', icon: 'line' }, { mode: 'arrow', name: 'Arrow', icon: 'arrow' }, { mode: 'rect', name: 'Rectangle', icon: 'rect' },
+  { mode: 'ellipse', name: 'Ellipse', icon: 'ellipse' }, { mode: 'laser', name: 'Laser pointer', icon: 'laser' },
 ]
 const NONE: Stroke[] = []
 
 // The side of the board people prefer is kept on this computer.
 const readSide = () => (localStorage.getItem('toolbar-side') === 'left' ? 'left' : 'right')
+const readEraser = (): Eraser => {
+  try {
+    const { whole, radius } = JSON.parse(localStorage.getItem('eraser') ?? '')
+    if (radius >= ERASER_MIN && radius <= ERASER_MAX) return { whole: !!whole, radius }
+  } catch { /* nothing kept yet */ }
+  return { whole: true, radius: 24 }
+}
 
 export function Present({ history, start, notes, shift, onShift, onAddonState, onExit }: Props) {
   const deck = history.value
@@ -45,12 +61,14 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
   const [pen, setPen] = useState('#e5383b')
   const [marker, setMarker] = useState('#ffd60a')
   const [size, setSize] = useState(8)
-  const [popup, setPopup] = useState<'shapes' | 'color' | 'board' | 'more'>()
+  const [popup, setPopup] = useState<'eraser' | 'shapes' | 'color' | 'board' | 'more'>()
   const [side, setSide] = useState(readSide)
   const [inkHidden, setInkHidden] = useState(false)
   const [penSeen, setPenSeen] = useState(false)
   const [fingers, setFingers] = useState(false)
   const [calculator, setCalculator] = useState(false)
+  const [timer, setTimer] = useState(false)
+  const [eraser, setEraser] = useState(readEraser)
   const [tools, setTools] = useState(true)
   const [full, setFull] = useState(!notes)
   const root = useRef<HTMLDivElement>(null)
@@ -163,6 +181,16 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
     root.current!.focus()
     action()
   }
+  const changeEraser = (change: Partial<Eraser>) => {
+    const now = { ...eraser, ...change }
+    localStorage.setItem('eraser', JSON.stringify(now))
+    setEraser(now)
+  }
+  const pickColor = (c: string) => {
+    if (mode === 'highlighter') setMarker(c)
+    else setPen(c)
+    if (['pointer', 'eraser', 'laser'].includes(mode)) setMode('pen')
+  }
   const pick = (m: Mode) => tap(() => { setMode(m); setPopup(undefined) })
   const button = (name: string, icon: IconName, action: () => void, more: { on?: boolean; disabled?: boolean } = {}) => (
     <button onClick={tap(action)} aria-label={name} title={name} aria-pressed={more.on} disabled={more.disabled}><Icon name={icon} /></button>
@@ -177,7 +205,7 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
           <AddonLayer deck={deck} index={index} onState={onAddonState} />
         </div>
         <InkPad
-          mode={mode} color={color} size={size} fingers={fingers} strokes={inkHidden ? NONE : strokes}
+          mode={mode} color={color} size={size} eraser={eraser} fingers={fingers} strokes={inkHidden ? NONE : strokes}
           onChange={(list) => draw(inkHidden ? [...strokes, ...list] : list)}
           onPen={() => setPenSeen(true)}
         />
@@ -187,54 +215,84 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
         {button('Pointer', 'pointer', () => setMode('pointer'), { on: mode === 'pointer' })}
         {button('Pen', 'pen', () => setMode('pen'), { on: mode === 'pen' })}
         {button('Highlighter', 'highlighter', () => setMode('highlighter'), { on: mode === 'highlighter' })}
-        {button('Eraser', 'eraser', () => setMode('eraser'), { on: mode === 'eraser' })}
+        {button('Eraser', 'eraser', () => { setMode('eraser'); setPopup(popup === 'eraser' ? undefined : 'eraser') }, { on: mode === 'eraser' })}
         {button(shape ? `Shapes: ${shape.name}` : 'Shapes and laser', 'shapes', toggle('shapes'), { on: !!shape })}
         <button onClick={tap(toggle('color'))} aria-label="Colour and thickness" title="Colour and thickness">
-          <i className="dot" style={{ background: color, width: 12 + size, height: 12 + size }} />
+          <i className="dot" style={{ background: color, width: 14 + size * 0.7, height: 14 + size * 0.7 }} />
         </button>
         {button('Undo', 'undo', undo, { disabled: !canUndo })}
         {button('Add a board page', 'board', toggle('board'))}
         {button('More', 'more', toggle('more'))}
         {popup && (
           <div className="popup" role="group">
-            {popup === 'shapes' && SHAPES.map((s) => <button key={s.mode} aria-pressed={mode === s.mode} onClick={pick(s.mode)}>{s.name}</button>)}
+            {popup === 'eraser' && (
+              <>
+                <div className="keys">
+                  {button('Erase whole strokes', 'eraseStroke', () => changeEraser({ whole: true }), { on: eraser.whole })}
+                  {button('Erase only what I rub', 'erasePixel', () => changeEraser({ whole: false }), { on: !eraser.whole })}
+                </div>
+                <div className="eraser-size">
+                  <i style={{ width: 8 }} />
+                  <input
+                    type="range" min={ERASER_MIN} max={ERASER_MAX} step={4} value={eraser.radius} aria-label="Eraser size"
+                    onChange={(e) => changeEraser({ radius: Number(e.target.value) })} onPointerUp={() => root.current!.focus()}
+                  />
+                  <i style={{ width: 26 }} />
+                </div>
+              </>
+            )}
+            {popup === 'shapes' && (
+              <div className="keys">
+                {SHAPES.map((s) => (
+                  <button key={s.mode} aria-pressed={mode === s.mode} onClick={pick(s.mode)} aria-label={s.name} title={s.name}><Icon name={s.icon} /></button>
+                ))}
+              </div>
+            )}
             {popup === 'color' && (
               <>
                 <div className="dots">
                   {Object.entries(COLORS).map(([c, name]) => (
-                    <button
-                      key={c} aria-label={name} title={name} aria-pressed={color === c}
-                      onClick={tap(() => {
-                        if (mode === 'highlighter') setMarker(c)
-                        else setPen(c)
-                        if (['pointer', 'eraser', 'laser'].includes(mode)) setMode('pen')
-                        setPopup(undefined)
-                      })}
-                    ><i className="dot" style={{ background: c }} /></button>
+                    <button key={c} aria-label={name} title={name} aria-pressed={color === c} onClick={tap(() => { pickColor(c); setPopup(undefined) })}>
+                      <i className="dot" style={{ background: c }} />
+                    </button>
                   ))}
                 </div>
-                {Object.entries(SIZES).map(([s, name]) => (
-                  <button key={s} aria-pressed={size === Number(s)} onClick={tap(() => { setSize(Number(s)); setPopup(undefined) })}>{name}</button>
-                ))}
+                <div className="dots">
+                  {Object.entries(SIZES).map(([s, name]) => (
+                    <button key={s} aria-label={name} title={name} aria-pressed={size === Number(s)} onClick={tap(() => { setSize(Number(s)); setPopup(undefined) })}>
+                      <i className="weight" style={{ height: Number(s) }} />
+                    </button>
+                  ))}
+                  <label className="any" title="Any other colour" aria-pressed={!(color in COLORS)}>
+                    <input type="color" value={color} aria-label="Any other colour" onChange={(e) => pickColor(e.target.value)} />
+                  </label>
+                </div>
               </>
             )}
-            {popup === 'board' && Object.entries(BOARDS).map(([look, name]) => (
-              <button key={look} onClick={tap(() => { setPopup(undefined); board(look as keyof typeof BOARDS) })}>{name}</button>
-            ))}
+            {popup === 'board' && (
+              <div className="keys">
+                {Object.entries(BOARDS).map(([look, name]) => (
+                  <button key={look} aria-label={name} title={name} onClick={tap(() => { setPopup(undefined); board(look as keyof typeof BOARDS) })}>
+                    <i className="page" data-look={look} />
+                  </button>
+                ))}
+              </div>
+            )}
             {popup === 'more' && (
-              <>
-                <button onClick={tap(redo)} disabled={!history.canRedo}>Redo</button>
-                <button disabled={!strokes.length} onClick={tap(() => { setPopup(undefined); draw([]) })}>Clear writing on this slide</button>
-                <button onClick={tap(() => { setPopup(undefined); setInkHidden(!inkHidden) })}>{inkHidden ? 'Show writing' : 'Hide writing'}</button>
-                <button onClick={tap(() => { setPopup(undefined); setCalculator(!calculator) })}>{calculator ? 'Close calculator' : 'Calculator'}</button>
-                {penSeen && <button aria-pressed={fingers} onClick={tap(() => setFingers(!fingers))}>Fingers also write</button>}
-                <button onClick={tap(() => {
+              <div className="keys">
+                {button('Redo', 'redo', redo, { disabled: !history.canRedo })}
+                {button('Clear writing on this slide', 'clear', () => { setPopup(undefined); draw([]) }, { disabled: !strokes.length })}
+                {button(inkHidden ? 'Show writing' : 'Hide writing', inkHidden ? 'eyeOff' : 'eye', () => { setPopup(undefined); setInkHidden(!inkHidden) }, { on: inkHidden })}
+                {button(timer ? 'Close timer' : 'Timer', 'timer', () => { setPopup(undefined); setTimer(!timer) }, { on: timer })}
+                {button(calculator ? 'Close calculator' : 'Calculator', 'calculator', () => { setPopup(undefined); setCalculator(!calculator) }, { on: calculator })}
+                {button(`Move tools to the ${side === 'left' ? 'right' : 'left'}`, side === 'left' ? 'toRight' : 'toLeft', () => {
                   const to = side === 'left' ? 'right' : 'left'
                   localStorage.setItem('toolbar-side', to)
                   setSide(to)
                   setPopup(undefined)
-                })}>Move tools to the {side === 'left' ? 'right' : 'left'}</button>
-              </>
+                })}
+                {penSeen && button('Fingers also write', 'finger', () => setFingers(!fingers), { on: fingers })}
+              </div>
             )}
           </div>
         )}
@@ -253,6 +311,7 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
       </nav>
 
       {calculator && <FloatingCalculator onClose={() => setCalculator(false)} />}
+      {timer && <Timer corner={side === 'left' ? 'right' : 'left'} onClose={() => setTimer(false)} />}
       {grid && (
         <div className="grid-overlay" role="dialog" aria-label="All slides">
           <header>
@@ -270,30 +329,10 @@ const CALCULATOR = { kind: 'calculator', params: {} }
 
 /** A calculator over the slide. It is not part of the deck and is not printed. */
 function FloatingCalculator({ onClose }: { onClose: () => void }) {
-  const [at, setAt] = useState({ x: innerWidth / 2 - 190, y: Math.max(20, innerHeight / 2 - 260) })
-  const from = useRef<{ x: number; y: number }>(undefined)
+  const height = Math.min(innerHeight - 24, 900)
   return (
-    <div className="floating" style={{ left: at.x, top: at.y }}>
-      <header
-        onPointerDown={(e) => {
-          if ((e.target as Element).closest('button')) return
-          e.currentTarget.setPointerCapture(e.pointerId)
-          from.current = { x: e.clientX - at.x, y: e.clientY - at.y }
-        }}
-        onPointerMove={(e) => {
-          if (!from.current) return
-          setAt({
-            x: Math.max(-200, Math.min(innerWidth - 100, e.clientX - from.current.x)),
-            y: Math.max(0, Math.min(innerHeight - 60, e.clientY - from.current.y)),
-          })
-        }}
-        onPointerUp={() => { from.current = undefined }}
-        onPointerCancel={() => { from.current = undefined }}
-      >
-        <span>Calculator</span>
-        <button onClick={onClose} aria-label="Close calculator"><Icon name="close" /></button>
-      </header>
+    <Floating name="Calculator" width={(height - 48) / 2} height={height} onClose={onClose}>
       <AddonFrame setup={CALCULATOR} />
-    </div>
+    </Floating>
   )
 }

@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { SLIDE_H, SLIDE_W } from '../stage/styles'
 import { InkLayer } from './InkLayer'
-import { HIGHLIGHT_OPACITY, pathOf, type Point, type Stroke, type Tool, touches, widthOf } from './strokes'
+import { cut, HIGHLIGHT_OPACITY, pathOf, type Point, type Stroke, type Tool, touches, widthOf } from './strokes'
 
-export type Mode = 'pointer' | 'eraser' | 'laser' | Tool
+export type Mode = 'pointer' | 'eraser' | 'laser' | Exclude<Tool, 'path'>
+/** `whole` rubs out a complete stroke at a touch; otherwise only what is under the eraser goes. */
+export interface Eraser { whole: boolean; radius: number }
 
 interface Props {
   mode: Mode
   color: string
   size: number
+  eraser: Eraser
   /** Let fingers write even after a real pen was used. */
   fingers: boolean
   strokes: Stroke[]
@@ -16,23 +19,25 @@ interface Props {
   onPen: () => void
 }
 
-const ERASER = 22
 const TRAIL_MS = 450
 const PEN_ERASER_BUTTON = 32
 
 /** Shows the writing on a slide and takes new strokes. */
-export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }: Props) {
+export function InkPad({ mode, color, size, eraser, fingers, strokes, onChange, onPen }: Props) {
   const pad = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [erased, setErased] = useState<Set<Stroke>>()
-  const latest = useRef({ mode, color, size, fingers, strokes, onChange, onPen })
-  latest.current = { mode, color, size, fingers, strokes, onChange, onPen }
+  /** The writing as it is while the eraser is down. */
+  const [draft, setDraft] = useState<Stroke[]>()
+  const latest = useRef({ mode, color, size, eraser, fingers, strokes, onChange, onPen })
+  latest.current = { mode, color, size, eraser, fingers, strokes, onChange, onPen }
 
   useEffect(() => {
     const el = pad.current!
     const ctx = canvas.current!.getContext('2d')!
-    let active: { id: number; type: string; stroke?: Stroke; gone?: Set<Stroke>; last: Point } | undefined
+    let active: { id: number; type: string; stroke?: Stroke; left?: Stroke[]; last: Point } | undefined
     let penSeen = false
+    /** Where the eraser hovers, to show its size. */
+    let hover: Point | undefined
     let trail: { at: number; p: Point }[] = []
     let frame = 0
 
@@ -66,11 +71,15 @@ export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }:
         }
         ctx.globalAlpha = 1
       }
-      if (active?.gone) {
+      const ring = active ? active.left && active.last : hover
+      if (ring) {
         ctx.beginPath()
-        ctx.arc(active.last[0], active.last[1], ERASER, 0, 7)
-        Object.assign(ctx, { strokeStyle: '#888', lineWidth: 3 })
-        ctx.stroke()
+        ctx.arc(ring[0], ring[1], latest.current.eraser.radius, 0, 7)
+        // Dark and light together show on any slide.
+        for (const [strokeStyle, lineWidth] of [['#000a', 6], ['#fff', 2.5]]) {
+          Object.assign(ctx, { strokeStyle, lineWidth })
+          ctx.stroke()
+        }
       }
       const now = performance.now()
       trail = trail.filter((t) => now - t.at < TRAIL_MS)
@@ -89,10 +98,13 @@ export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }:
     const ignored = (e: PointerEvent) => e.pointerType === 'touch' && penSeen && !latest.current.fingers
     const erase = (to: Point) => {
       const a = active!
-      const hit = latest.current.strokes.filter((s) => !a.gone!.has(s) && touches(s, a.last, to, ERASER))
-      if (!hit.length) return
-      hit.forEach((s) => a.gone!.add(s))
-      setErased(new Set(a.gone))
+      const { whole, radius } = latest.current.eraser
+      const left = whole
+        ? a.left!.filter((s) => !touches(s, a.last, to, radius))
+        : a.left!.flatMap((s) => cut(s, a.last, to, radius))
+      if (left.length === a.left!.length && left.every((s, i) => s === a.left![i])) return
+      a.left = left
+      setDraft(left)
     }
     const down = (e: PointerEvent) => {
       const now = latest.current
@@ -107,13 +119,13 @@ export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }:
         // A palm often lands before the pen. The pen wins.
         if (!(e.pointerType === 'pen' && active.type === 'touch')) return
         active = undefined
-        setErased(undefined)
+        setDraft(undefined)
       }
       el.setPointerCapture(e.pointerId)
       const p = pointOf(e)
       active = { id: e.pointerId, type: e.pointerType, last: p }
       if (now.mode === 'eraser' || e.buttons & PEN_ERASER_BUTTON) {
-        active.gone = new Set()
+        active.left = now.strokes
         erase(p)
       } else if (now.mode !== 'laser') {
         const real = e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5
@@ -126,11 +138,12 @@ export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }:
         trail.push({ at: performance.now(), p: pointOf(e) })
         redraw()
       }
+      if (latest.current.mode === 'eraser' && !active && !ignored(e)) { hover = pointOf(e); redraw() }
       if (active?.id !== e.pointerId) return
       const all = e.getCoalescedEvents?.() ?? []
       for (const one of all.length ? all : [e]) {
         const p = pointOf(one)
-        if (active.gone) erase(p)
+        if (active.left) erase(p)
         else if (active.stroke) {
           const { tool, points } = active.stroke
           if (tool !== 'pen' && tool !== 'highlighter') active.stroke.points = [points[0], p]
@@ -143,11 +156,12 @@ export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }:
     }
     const up = (e: PointerEvent) => {
       if (active?.id !== e.pointerId) return
-      const { stroke, gone } = active
+      const { stroke, left, last, type } = active
       active = undefined
+      hover = left && type !== 'touch' ? last : undefined
       const { strokes: now, onChange: change } = latest.current
-      if (gone?.size) change(now.filter((s) => !gone.has(s)))
-      setErased(undefined)
+      if (left && left !== now) change(left)
+      setDraft(undefined)
       const dot = stroke && stroke.points.length === 1
       if (stroke && !(dot && !['pen', 'highlighter'].includes(stroke.tool))) change([...now, stroke])
       redraw()
@@ -155,25 +169,28 @@ export function InkPad({ mode, color, size, fingers, strokes, onChange, onPen }:
     const cancel = (e: PointerEvent) => {
       if (active?.id !== e.pointerId) return
       active = undefined
-      setErased(undefined)
+      setDraft(undefined)
       redraw()
     }
+    const leave = () => { hover = undefined; redraw() }
     el.addEventListener('pointerdown', down)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', cancel)
+    el.addEventListener('pointerleave', leave)
     return () => {
       cancelAnimationFrame(frame)
       el.removeEventListener('pointerdown', down)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', cancel)
+      el.removeEventListener('pointerleave', leave)
     }
   }, [])
 
   return (
     <div className="ink-pad" data-mode={mode} ref={pad} onContextMenu={(e) => mode !== 'pointer' && e.preventDefault()}>
-      <InkLayer strokes={strokes} hidden={erased} />
+      <InkLayer strokes={draft ?? strokes} />
       <canvas ref={canvas} />
     </div>
   )

@@ -19,7 +19,7 @@ export const NEW_BLOCKS = {
   line: { name: 'Line', html: tag('shape', `${at(600, 40)};color:${ACCENT}`, line('')) },
   arrow: { name: 'Arrow', html: tag('shape', `${at(600, 40)};color:${ACCENT}`, line('<svg x="100%" y="50%" style="overflow:visible"><path d="M-30,-22L0,0L-30,22"/></svg>')) },
   equation: { name: 'Equation', html: tag('math', `${at(800, 160)};font-size:80px`, '', 'data-math="E = mc^2"') },
-  calculator: { name: 'Calculator', html: tag('addon', at(640, 760), '', 'data-addon="calculator"') },
+  calculator: { name: 'Calculator', html: tag('addon', at(480, 960), '', 'data-addon="calculator"') },
   gas: { name: 'Gas simulation', html: tag('addon', at(1200, 760), '', `data-addon="simulation" data-params='{"src":"gas-box"}'`) },
   simulation: { name: 'Your own simulation', html: tag('addon', at(1200, 760), '', 'data-addon="simulation"') },
   model3d: { name: '3D model', html: tag('addon', at(900, 760), '', 'data-addon="model3d"') },
