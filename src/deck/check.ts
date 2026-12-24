@@ -64,7 +64,9 @@ function checkSlide(
     let slack = 2
 
     if (type === 'math') {
-      const parts = [...block.querySelectorAll('.katex-html .base')].map((e) => local(e.getBoundingClientRect()))
+      // The direct children, whatever KaTeX calls them: it has renamed its classes before.
+      const parts = [...block.querySelectorAll('.katex-html > *')].map((e) => local(e.getBoundingClientRect()))
+      slack = parseFloat(getComputedStyle(block).fontSize) * 0.2
       if (parts.length) content = union(parts)
       if (content.right - content.left > box.right - box.left + 2) {
         fix(`The equation "${block.id}" is wider than its block. Widen the block or use a smaller font.`)

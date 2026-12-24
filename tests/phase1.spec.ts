@@ -99,6 +99,15 @@ test('layout faults are listed and copied as a fix request', async ({ page }) =>
   expect(copied).toContain('keep every slide and block id the same')
 })
 
+test('an equation that does not fit is reported, and one that fits is not', async ({ page }) => {
+  const eq = (id: string, top: number, size: number) =>
+    `<div class="block" id="${id}" data-type="math" style="left:100px;top:${top}px;width:1720px;height:150px;font-size:${size}px" data-math="\\sum \\vec F = 0 \\;\\Rightarrow\\; \\vec a = 0 \\;\\Rightarrow\\; \\vec v = \\text{constant}"></div>`
+  await paste(page, deck(`<section class="slide" id="s1">${eq('fits', 100, 60)}${eq('wide', 400, 92)}${eq('off', 700, 120)}</section>`))
+  await expect(report(page)).toContainText('The equation "wide" is wider than its block')
+  await expect(report(page)).toContainText('"off" runs off the slide')
+  await expect(report(page)).not.toContainText('"fits"')
+})
+
 test('the Bangla sample is clean and uses the bundled fonts with the internet off', async ({ page, context }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/')
