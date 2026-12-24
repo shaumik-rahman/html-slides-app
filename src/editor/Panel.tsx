@@ -298,7 +298,7 @@ function AddonPanel({ deck, get, index, block, onEdit, onError }: Props & { bloc
             <option value="deg">Degrees</option><option value="rad">Radians</option>
           </select>
         </label>
-        <p className="quiet">Double-click it to try it here.</p>
+        <p className="quiet">It works on the slide. Drag its Move tab to move it.</p>
       </Group>
     )
   }
@@ -308,7 +308,7 @@ function AddonPanel({ deck, get, index, block, onEdit, onError }: Props & { bloc
         {!!params.describe && !file && <p>Wanted: {String(params.describe)}</p>}
         {file && <p>{file.name}</p>}
         <button onClick={pickModel}>{file ? 'Replace GLB file' : 'Choose GLB file'}</button>
-        <p className="quiet">The model is saved inside the deck. {file && 'Double-click it to turn it here.'}</p>
+        <p className="quiet">The model is saved inside the deck. {file && 'Drag it to turn it, or drag its Move tab to move it.'}</p>
       </Group>
     )
   }
@@ -329,7 +329,7 @@ function AddonPanel({ deck, get, index, block, onEdit, onError }: Props & { bloc
     )
   }
   if (params.src === 'gas-box' && !file) {
-    return <Group title="Simulation"><p>Gas in a box, built in.</p><p className="quiet">Double-click it to try it here.</p></Group>
+    return <Group title="Simulation"><p>Gas in a box, built in.</p><p className="quiet">It works on the slide. Drag its Move tab to move it.</p></Group>
   }
   return (
     <Group title="Simulation">
@@ -344,7 +344,7 @@ function AddonPanel({ deck, get, index, block, onEdit, onError }: Props & { bloc
         <button className="primary" disabled={!pasted.trim()} onClick={() => attachPage('pasted simulation', pasted)}>Use this</button>
         <button onClick={async () => { const f = await askFile('.html,.htm'); if (f) attachPage(f.name, await f.text()) }}>Choose HTML file</button>
       </div>
-      {file && <p className="quiet">Now running: {file.name}. Double-click it to try it here.</p>}
+      {file && <p className="quiet">Now running: {file.name}. It works on the slide. Drag its Move tab to move it.</p>}
     </Group>
   )
 }

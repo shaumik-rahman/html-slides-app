@@ -68,7 +68,7 @@ export function snap(edges: number[], lines: number[], reach: number): { by: num
 
 /** Put each running add-on exactly over its block. */
 export function placeAddons({ stage, space }: SlideHandle) {
-  space.querySelectorAll<HTMLElement>('.addon[data-for]').forEach((box) => {
+  space.querySelectorAll<HTMLElement>('[data-for]').forEach((box) => {
     const block = stage.block(box.dataset.for!)
     block?.toggleAttribute('data-app-live', box.dataset.runs === 'true')
     box.hidden = !block || block.hasAttribute('data-app-wait')

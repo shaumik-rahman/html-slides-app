@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AddonFrame, AddonLayer } from '../addons-host/AddonLayer'
+import { AddonFrame, AddonHands, AddonLayer } from '../addons-host/AddonLayer'
 import { addBoard, BOARDS, setData } from '../deck/edit'
 import type { Deck } from '../deck/load'
 import { placeAddons } from '../editor/geometry'
@@ -83,7 +83,7 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
   const strokes = deck.data.ink[slides[index].id] ?? NONE
   const color = mode === 'highlighter' ? marker : pen
 
-  useLayoutEffect(() => placeAddons(view.current!), [deck, index, revealed])
+  useLayoutEffect(() => placeAddons(view.current!), [deck, index, revealed, mode])
 
   const go = (to: number, shown = 0) => setAt({ index: Math.max(0, Math.min(last, to)), revealed: shown })
   const next = () => {
@@ -209,6 +209,7 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
           onChange={(list) => draw(inkHidden ? [...strokes, ...list] : list)}
           onPen={() => setPenSeen(true)}
         />
+        {mode !== 'pointer' && <AddonHands deck={deck} index={index} onUse={tap(() => setMode('pointer'))} />}
       </SlideView>
 
       <div className="present-tools" hidden={!tools} ref={bar} role="toolbar" aria-label="Writing tools" aria-orientation="vertical">

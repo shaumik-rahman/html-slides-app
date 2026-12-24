@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { blocksOf, type Deck } from '../deck/load'
 import { ADDON_NAMES } from '../stage/stage'
+import { Icon } from '../ui'
 import { AddonRunner, type AddonSetup, canRun, pageFor, phetUrl } from './runner'
 
 export function setupOf(deck: Deck, block: HTMLElement): AddonSetup {
@@ -67,15 +68,31 @@ interface Props {
   deck: Deck
   index: number
   onState: (id: string, state: unknown) => void
+  /** Show a tab to move each one by, because the add-on itself takes the pointer. */
+  movable?: boolean
+}
+
+function useAddons(deck: Deck, index: number) {
+  const slide = deck.slides[index]
+  return useMemo(() => blocksOf(slide).filter((b) => b.dataset.type === 'addon'), [slide])
+}
+
+/** While a writing tool is on, the writing covers the add-ons. A button on each gives the pointer back. */
+export function AddonHands({ deck, index, onUse }: { deck: Deck; index: number; onUse: () => void }) {
+  return useAddons(deck, index).filter((block) => canRun(setupOf(deck, block))).map((block) => (
+    <div className="hand" data-for={block.id} data-runs="true" key={block.id} hidden>
+      <button onClick={onUse} aria-label="Use this" title="Use this"><Icon name="finger" /></button>
+    </div>
+  ))
 }
 
 /** The add-ons of one slide, running. `placeAddons` puts them over their blocks. */
-export function AddonLayer({ deck, index, onState }: Props) {
-  const slide = deck.slides[index]
-  const blocks = useMemo(() => blocksOf(slide).filter((b) => b.dataset.type === 'addon'), [slide])
+export function AddonLayer({ deck, index, onState, movable }: Props) {
+  const blocks = useAddons(deck, index)
   return blocks.map((block) => (
     <div className="addon" data-for={block.id} data-runs={canRun(setupOf(deck, block))} key={block.id} hidden>
       <AddonFrame setup={setupOf(deck, block)} onState={(state) => onState(block.id, state)} />
+      {movable && canRun(setupOf(deck, block)) && <div className="tab"><Icon name="move" />Move</div>}
     </div>
   ))
 }

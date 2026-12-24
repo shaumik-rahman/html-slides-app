@@ -49,6 +49,41 @@ test('the calculator works by touch and keys, and remembers after saving', async
   await expect(frame(page, 'calc').locator('.answer')).toHaveText('15')
 })
 
+test('sliders move in the editor, in the show and while a pen is on', async ({ page }) => {
+  await open(page, deck(slide('s1', addon('gas', 'simulation', '{"src":"gas-box"}', 'left:300px;top:200px;width:1200px;height:760px'))))
+  const pull = async (where: 'edit' | 'show', id: string) => {
+    const box = (where === 'edit' ? main(page) : show(page)).locator('.addon iframe')
+    const outer = (await box.boundingBox())!
+    const [x, y, w] = await box.contentFrame().locator(id).evaluate((el: HTMLInputElement) => {
+      const b = el.getBoundingClientRect()
+      const part = (Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min))
+      return [(b.x + 8 + (b.width - 16) * part) / innerWidth, (b.y + b.height / 2) / innerHeight, b.width / innerWidth]
+    })
+    await drag(page, [outer.x + outer.width * x, outer.y + outer.height * y], [outer.x + outer.width * (x + w * 0.3), outer.y + outer.height * y])
+    return Number(await box.contentFrame().locator(id).inputValue())
+  }
+  const block = main(page).locator('#gas')
+  await page.waitForTimeout(500)
+  const before = (await block.boundingBox())!
+  expect(await pull('edit', '#temp')).toBeGreaterThan(400)
+  expect((await block.boundingBox())!.x).toBeCloseTo(before.x, 1)
+  // A press inside selects it, and its tab moves it, also across itself.
+  await expect(page.locator('.gizmo .outline')).toHaveCount(1)
+  const tab = (await main(page).locator('.addon .tab').boundingBox())!
+  await drag(page, [tab.x + 20, tab.y + 10], [tab.x + 80, tab.y + 60], 'Control')
+  expect((await block.boundingBox())!.x).toBeCloseTo(before.x + 60, 0)
+  await page.screenshot({ path: 'test-results/addon-tab.png' })
+  await present(page)
+  await page.waitForTimeout(500)
+  expect(await pull('show', '#vol')).toBeGreaterThan(70)
+  await page.getByRole('toolbar').getByRole('button', { name: 'Pen' }).click()
+  await page.screenshot({ path: 'test-results/addon-hand.png' })
+  await page.getByRole('button', { name: 'Use this' }).click()
+  await expect(page.getByRole('button', { name: 'Use this' })).toHaveCount(0)
+  expect(await pull('show', '#count')).toBeGreaterThan(120)
+  await expect(show(page).locator('.ink-layer path')).toHaveCount(0)
+})
+
 test('an add-on that loops for ever loses nothing and can be started again', async ({ page }) => {
   const html = '<button onclick="setTimeout(() => { while (true); }, 300)">freeze</button><script>document.title="x"</script>'
   await open(page, withFile(deck(slide('s1', addon('sim', 'simulation') + text('t', 'left:900px;top:200px;width:600px', 'Still here'))), 'sim', { name: 'bad.html', data: html }))
@@ -98,7 +133,6 @@ test('a simulation is pasted from the AI, runs, and saves its state', async ({ p
   // Try it in the editor.
   const box = main(page).locator('.addon')
   await expect(box.locator('iframe')).toBeVisible()
-  await box.dblclick({ force: true })
   await tap(page, box.locator('iframe'), main(page).frameLocator('.addon iframe').getByRole('button'))
   await expect(main(page).frameLocator('.addon iframe').getByRole('button')).toHaveText('1')
   await page.keyboard.press('Escape')

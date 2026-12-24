@@ -60,7 +60,6 @@ export function Editor(props: Props) {
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
   const [marquee, setMarquee] = useState<Bounds>()
   const [isText, setIsText] = useState(false)
-  const [using, setUsing] = useState<string>()
   const latest = useRef(props)
   latest.current = props
 
@@ -73,7 +72,17 @@ export function Editor(props: Props) {
     placeAddons(slide.current!)
   }, [])
   useLayoutEffect(measure, [measure, deck, index, selected, live])
-  useEffect(() => setUsing(undefined), [index, selected])
+  // A press inside an add-on never reaches this page, but the focus goes there.
+  useEffect(() => {
+    const onBlur = () => setTimeout(() => {
+      const inside = document.activeElement?.closest<HTMLElement>('.addon[data-for]')
+      const id = inside && area.current?.contains(inside) && inside.dataset.for
+      const now = latest.current
+      if (id && !(now.selected.length === 1 && now.selected[0] === id)) now.onSelect([id])
+    })
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+  }, [])
 
   const finishText = useCallback(() => {
     const now = typing.current
@@ -163,7 +172,10 @@ export function Editor(props: Props) {
     const { space } = slide.current!
     const [x0, y0] = toSlide(space, e.clientX, e.clientY)
     let moved = false
+    // Otherwise the add-ons would swallow the movement when the pointer crosses them.
+    area.current!.toggleAttribute('data-dragging', true)
     const stop = () => {
+      area.current?.removeAttribute('data-dragging')
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', cancel)
@@ -297,7 +309,6 @@ export function Editor(props: Props) {
       if (e.nativeEvent.composedPath().includes(typing.current.edit.el)) return
       finishText()
     }
-    setUsing(undefined)
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     const grip = (e.target as Element).closest<HTMLElement>('[data-handle], [data-turn]')
     if (grip?.dataset.handle) return resize(e, grip.dataset.handle.split(',').map(Number) as Handle)
@@ -305,7 +316,8 @@ export function Editor(props: Props) {
 
     const { onSelect } = latest.current
     const now = latest.current.selected
-    const hit = blockAt(e.clientX, e.clientY)
+    const tab = (e.target as Element).closest('.addon .tab')?.closest<HTMLElement>('[data-for]')
+    const hit = tab ? slide.current!.stage.block(tab.dataset.for!) : blockAt(e.clientX, e.clientY)
     if (hit && e.shiftKey) {
       onSelect(now.includes(hit.id) ? now.filter((id) => id !== hit.id) : [...now, hit.id])
       return
@@ -332,7 +344,6 @@ export function Editor(props: Props) {
     const hit = blockAt(e.clientX, e.clientY)
     if (!hit) return
     if (holdsText(hit)) startText(hit.id, { x: e.clientX, y: e.clientY })
-    else if (hit.dataset.type === 'addon' && area.current!.querySelector(`.addon[data-for="${CSS.escape(hit.id)}"] iframe`)) setUsing(hit.id)
     else latest.current.onOpenBlock(hit.id)
   }
 
@@ -426,12 +437,12 @@ export function Editor(props: Props) {
     >
       <SlideView deck={deck} index={index} handle={slide}>
         {live && (
-          <div className="addons" data-using={using || undefined}>
-            <AddonLayer deck={deck} index={index} onState={onAddonState} />
+          <div className="addons">
+            <AddonLayer deck={deck} index={index} onState={onAddonState} movable />
           </div>
         )}
         <InkLayer strokes={deck.data.ink[deck.slides[index].id]} />
-        {!using && <Gizmo frames={frames} sidesOnly={!!single && growsAlone(single)} guides={guides} marquee={marquee} />}
+        <Gizmo frames={frames} sidesOnly={!!single && growsAlone(single)} guides={guides} marquee={marquee} />
       </SlideView>
     </div>
   )

@@ -6,7 +6,7 @@
 <style>
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #0d1513; color: #f2f5f3; font: 24px/1.4 Inter, "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr); background: #0d1513; color: #f2f5f3; font: 24px/1.4 Inter, "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif; }
 canvas { width: 100%; height: 100%; display: block; }
 form { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 8px 28px; align-items: end; padding: 14px 20px; background: #17231f; }
 label { display: grid; white-space: nowrap; }
@@ -16,13 +16,13 @@ button { min-width: 120px; min-height: 60px; border: 0; border-radius: 10px; bac
 </style>
 </head>
 <body>
-<canvas></canvas>
 <form>
   <label><span>Temperature <output id="t"></output></span><input id="temp" type="range" min="150" max="600" step="10" value="300"></label>
   <label><span>Volume <output id="v"></output></span><input id="vol" type="range" min="40" max="100" value="60"></label>
   <label><span>Molecules <output id="m"></output></span><input id="count" type="range" min="20" max="150" step="10" value="100"></label>
   <button type="button" id="run">Pause</button>
 </form>
+<canvas></canvas>
 <script>
 const canvas = document.querySelector('canvas'), g = canvas.getContext('2d')
 const $ = (id) => document.getElementById(id)

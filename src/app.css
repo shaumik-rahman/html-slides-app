@@ -91,8 +91,13 @@ input:not([type=checkbox], [type=color], [type=range]), select { width: 100%; he
 .edit-area { height: 100%; padding: 28px; touch-action: none; }
 .edit-area .slide-view { overflow: visible; }
 .edit-area:not([data-typing]) { user-select: none; }
-.edit-area .addon { pointer-events: none; }
-.edit-area .addons[data-using] .addon { pointer-events: auto; }
+.edit-area .addon { overflow: visible; }
+.edit-area .addon:not([data-runs=true]), .edit-area[data-dragging] .addon { pointer-events: none; }
+.addon .tab { position: absolute; left: 0; bottom: 100%; display: flex; align-items: center; gap: calc(5 * var(--unit)); height: calc(28 * var(--unit)); padding: 0 calc(10 * var(--unit)); border-radius: calc(7 * var(--unit)) calc(7 * var(--unit)) 0 0; background: #1f7ae0; color: #fff; font-size: calc(13 * var(--unit)); line-height: 1; cursor: move; touch-action: none; }
+.addon .tab .icon { width: calc(15 * var(--unit)); height: calc(15 * var(--unit)); }
+.hand { position: absolute; pointer-events: none; }
+.hand button { position: absolute; right: calc(8 * var(--unit)); top: calc(8 * var(--unit)); width: calc(56 * var(--unit)); height: calc(56 * var(--unit)); padding: 0; display: grid; place-items: center; border-radius: 50%; border: calc(2 * var(--unit)) solid #fff; background: #f2b84b; color: #17231f; pointer-events: auto; }
+.hand .icon { width: calc(30 * var(--unit)); height: calc(30 * var(--unit)); }
 
 .gizmo { position: absolute; inset: 0; pointer-events: none; }
 .gizmo .outline { position: absolute; box-shadow: 0 0 0 calc(2 * var(--unit)) #1f7ae0; }

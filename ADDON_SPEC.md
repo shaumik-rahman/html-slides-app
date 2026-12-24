@@ -9,7 +9,7 @@ Return one complete HTML file and nothing else. Put all CSS and JavaScript insid
 ## Rules
 
 1. Fill the window: `html, body { height: 100%; margin: 0 }`. Read the size from `innerWidth` and `innerHeight`, and draw again on `resize`. Do not scroll.
-2. It is used by touch on a large smart board and seen from across a room. Make buttons at least 56 px high, sliders at least 40 px high, and text at least 24 px.
+2. It is used by touch on a large smart board and seen from across a room. Make buttons at least 56 px high, sliders at least 40 px high, and text at least 24 px. Put the controls at the top: while presenting, the app's own buttons lie over the bottom right of the slide.
 3. Use Pointer Events (`pointerdown`, `pointermove`, `pointerup`) for dragging, with `touch-action: none` on what is dragged.
 4. Label every quantity with its unit. Keep the physics correct, and write the formula used in a comment in the code.
 5. Use `requestAnimationFrame` with the real time between frames, so the speed is the same on every screen. Offer Pause and Reset.
