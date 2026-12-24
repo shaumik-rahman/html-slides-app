@@ -1,48 +1,69 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import spec from '../SLIDE_SPEC.md?raw'
 import banglaSample from '../samples/bangla-pressure.html?raw'
-import { checkLayout, fixRequest } from './deck/check'
-import { type Deck, loadDeck, type Problem, slidesOf } from './deck/load'
-import { Present } from './stage/Present'
-import { SlideView } from './stage/SlideView'
-import { Thumbnails } from './stage/Thumbnails'
+import { instructions } from './deck/ai'
+import { canPick, type FileSpot, pickFile } from './deck/files'
+import { type Deck, loadDeck, type Problem } from './deck/load'
+import { clearDrafts, type Draft, dropDraft, listDrafts } from './deck/store'
+import { DeckScreen } from './DeckScreen'
+import { CopyButton, Dialog, isTyping } from './ui'
+import { useUpdate } from './update'
 
 const englishSample = spec.match(/```html\n([\s\S]*?)```/)![1]
-const instructions = `${spec}\n---\n\nWrite a slide deck in this format about the following (topic, audience, language, number of slides):\n`
+
+export interface Opened {
+  /** New for every opened deck, so nothing carries over from the last one. */
+  key: number
+  deck: Deck
+  notes: Problem[]
+  spot: FileSpot
+  draftId: string
+  /** The deck holds work that is in no file yet. */
+  unsaved: boolean
+}
+
+const looksLikeDeck = (text: string) => /<(section|main|html)\b/i.test(text)
 
 export function App() {
-  const [deck, setDeck] = useState<Deck | null>(null)
-  const [problems, setProblems] = useState<Problem[]>([])
+  const [opened, setOpened] = useState<Opened>()
   const [error, setError] = useState('')
   const [pasting, setPasting] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const picker = useRef<HTMLInputElement>(null)
-  const turn = useRef(0)
+  const input = useRef<HTMLInputElement>(null)
+  const count = useRef(0)
 
-  const open = async (text: string) => {
-    const mine = ++turn.current
+  const open = useCallback((text: string, from: { spot?: FileSpot; draftId?: string; unsaved?: boolean } = {}) => {
     setError('')
     try {
-      const loaded = loadDeck(text)
-      setDeck(loaded)
-      setProblems(loaded.problems)
+      const { deck, notes } = loadDeck(text)
+      const name = `${deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'slides'}.html`
+      setOpened({
+        key: ++count.current, deck, notes, spot: from.spot ?? { name },
+        draftId: from.draftId ?? crypto.randomUUID(), unsaved: from.unsaved ?? false,
+      })
       setPasting(false)
-      const measured = await checkLayout(loaded)
-      if (mine === turn.current) setProblems([...loaded.problems, ...measured])
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-  }
-  const openFile = async (file?: File) => {
+  }, [])
+  const openFile = useCallback(async (file?: File, handle?: FileSystemFileHandle) => {
     if (!file) return
-    if (/\.html?$/i.test(file.name) || file.type === 'text/html') await open(await file.text())
-    else setError(`"${file.name}" is not an HTML file. Choose the .html file the AI gave you.`)
-  }
+    if (/\.html?$/i.test(file.name) || file.type === 'text/html') {
+      open(await file.text(), { spot: { name: file.name, handle, modified: handle && file.lastModified } })
+    } else setError(`"${file.name}" is not an HTML file. Choose the .html file the AI gave you.`)
+  }, [open])
+  const choose = useCallback(async () => {
+    if (!canPick()) return input.current!.click()
+    try {
+      const picked = await pickFile()
+      if (picked) await openFile(picked.file, picked.handle)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [openFile])
 
-  const act = useRef({ open, openFile })
-  useEffect(() => {
-    act.current = { open, openFile }
-  })
+  const isOpen = useRef(false)
+  isOpen.current = !!opened
   useEffect(() => {
     const hasFile = (e: DragEvent) => e.dataTransfer?.types.includes('Files')
     const over = (e: DragEvent) => {
@@ -53,16 +74,21 @@ export function App() {
     const leave = (e: DragEvent) => {
       if (!e.relatedTarget) setDragging(false)
     }
-    const drop = (e: DragEvent) => {
+    const drop = async (e: DragEvent) => {
       if (!hasFile(e)) return
       e.preventDefault()
       setDragging(false)
-      act.current.openFile(e.dataTransfer?.files[0])
+      const file = e.dataTransfer?.files[0]
+      if (isOpen.current && file?.type.startsWith('image/')) return // the open deck takes pictures
+      // The handle lets Save write to this same file. It must be asked for before anything is awaited.
+      const item = e.dataTransfer?.items[0] as (DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }) | undefined
+      const handle = await item?.getAsFileSystemHandle?.().catch(() => null)
+      openFile(file, handle?.kind === 'file' ? (handle as FileSystemFileHandle) : undefined)
     }
     const paste = (e: ClipboardEvent) => {
-      if (e.target instanceof HTMLTextAreaElement) return
+      if (isOpen.current || isTyping(e.target)) return
       const text = e.clipboardData?.getData('text/plain') ?? ''
-      if (/<(section|main|html)\b/i.test(text)) act.current.open(text)
+      if (looksLikeDeck(text)) open(text, { unsaved: true })
     }
     window.addEventListener('dragover', over)
     window.addEventListener('dragleave', leave)
@@ -74,45 +100,24 @@ export function App() {
       window.removeEventListener('drop', drop)
       window.removeEventListener('paste', paste)
     }
-  }, [])
+  }, [open, openFile])
 
   return (
     <>
       <input
-        ref={picker} type="file" accept=".html,.htm,text/html" hidden
+        ref={input} type="file" accept=".html,.htm,text/html" hidden
         onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = '' }}
       />
-      {deck ? (
+      {opened ? (
         <DeckScreen
-          deck={deck} problems={problems}
-          onOpen={() => picker.current!.click()} onPaste={() => setPasting(true)}
-          onClose={() => { turn.current++; setDeck(null); setError('') }}
+          key={opened.key} opened={opened} onOpen={choose} onPaste={() => setPasting(true)}
+          onClose={() => { setOpened(undefined); setError('') }} onError={setError}
         />
       ) : (
-        <main className="home">
-          <section className="home-open">
-            <h1>Open a slide deck</h1>
-            <p>Drop the HTML file from your AI anywhere on this page, or choose how to open it.</p>
-            <div className="row">
-              <button className="primary" onClick={() => picker.current!.click()}>Choose a file</button>
-              <button onClick={() => setPasting(true)}>Paste HTML</button>
-            </div>
-            <p className="quiet">
-              Or try a sample:{' '}
-              <button className="link" onClick={() => open(englishSample)}>English</button>{' '}
-              <button className="link" lang="bn" onClick={() => open(banglaSample)}>বাংলা</button>
-            </p>
-          </section>
-          <section className="home-ai">
-            <h2>No deck yet?</h2>
-            <p>Copy the instructions, paste them into Claude or Gemini, and add your topic at the end. Bring the HTML it writes back here.</p>
-            <CopyButton text={instructions}>Copy AI instructions</CopyButton>
-          </section>
-          <footer>
-            <span>Decks stay on this computer. Nothing is uploaded.</span>
-            <a href="/pen-test.html">Test a smart board pen</a>
-          </footer>
-        </main>
+        <Home
+          onChoose={choose} onPaste={() => setPasting(true)} onSample={(html) => open(html)}
+          onDraft={(d) => open(d.html, { spot: d.spot, draftId: d.id, unsaved: true })}
+        />
       )}
       {error && (
         <div className="toast" role="alert">
@@ -120,118 +125,87 @@ export function App() {
           <button onClick={() => setError('')}>Close</button>
         </div>
       )}
-      {pasting && <PasteDialog onOpen={open} onClose={() => setPasting(false)} />}
+      {pasting && (
+        <PasteDialog title="Paste the AI's reply" action="Open deck" onText={(text) => open(text, { unsaved: true })} onClose={() => setPasting(false)} />
+      )}
       {dragging && <div className="drop-hint">Drop the file to open it</div>}
     </>
   )
 }
 
-function DeckScreen({ deck, problems, onOpen, onPaste, onClose }: {
-  deck: Deck
-  problems: Problem[]
-  onOpen: () => void
+function Home({ onChoose, onPaste, onSample, onDraft }: {
+  onChoose: () => void
   onPaste: () => void
-  onClose: () => void
+  onSample: (html: string) => void
+  onDraft: (draft: Draft) => void
 }) {
-  const slides = useMemo(() => slidesOf(deck.main), [deck])
-  const [index, setIndex] = useState(0)
-  const [presenting, setPresenting] = useState(false)
-  const at = Math.min(index, slides.length - 1)
-  useEffect(() => setIndex(0), [deck])
-
-  useEffect(() => {
-    if (presenting) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLTextAreaElement || document.querySelector('dialog[open]')) return
-      const move = { ArrowDown: 1, ArrowRight: 1, PageDown: 1, ArrowUp: -1, ArrowLeft: -1, PageUp: -1 }[e.key]
-      if (!move) return
-      e.preventDefault()
-      setIndex((i) => Math.max(0, Math.min(slides.length - 1, i + move)))
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [presenting, slides])
-
+  const [drafts, setDrafts] = useState<Draft[]>([])
+  const refresh = () => listDrafts().then(setDrafts, () => {})
+  useEffect(() => { refresh() }, [])
+  const update = useUpdate()
   return (
-    <div className="deck-screen">
-      <header>
-        <button onClick={onClose}>Close deck</button>
-        <h1>{deck.title}</h1>
-        <button onClick={onPaste}>Paste HTML</button>
-        <button onClick={onOpen}>Open another</button>
-        <button className="primary" onClick={() => setPresenting(true)}>Present</button>
-      </header>
-      <aside><Thumbnails deck={deck} count={slides.length} current={at} onPick={setIndex} /></aside>
-      <main>
-        <SlideView deck={deck} index={at} />
-      </main>
-      <Report problems={problems} onGo={setIndex} />
-      {presenting && (
-        <Present deck={deck} slides={slides} start={at} onExit={(i) => { setIndex(i); setPresenting(false) }} />
-      )}
-    </div>
-  )
-}
-
-function Report({ problems, onGo }: { problems: Problem[]; onGo: (index: number) => void }) {
-  const fixes = problems.filter((p) => p.kind === 'fix')
-  const notes = problems.filter((p) => p.kind === 'note')
-  if (!problems.length) return null
-  return (
-    <section className="report" aria-label="Deck check">
-      {fixes.length > 0 && (
-        <>
-          <div className="report-head">
-            <h2>{fixes.length === 1 ? '1 thing to fix' : `${fixes.length} things to fix`}</h2>
-            <CopyButton text={fixRequest(problems)}>Copy fix request</CopyButton>
-          </div>
-          <p className="quiet">You can present the deck as it is, or paste the fix request into the same AI chat.</p>
+    <main className="home">
+      <section className="home-open">
+        <h1>Open a slide deck</h1>
+        <p>Drop the HTML file from your AI anywhere on this page, or choose how to open it.</p>
+        <div className="row">
+          <button className="primary" onClick={onChoose}>Choose a file</button>
+          <button onClick={onPaste}>Paste HTML</button>
+        </div>
+        <p className="quiet">
+          Or try a sample:{' '}
+          <button className="link" onClick={() => onSample(englishSample)}>English</button>{' '}
+          <button className="link" lang="bn" onClick={() => onSample(banglaSample)}>বাংলা</button>
+        </p>
+      </section>
+      <section className="home-ai">
+        <h2>No deck yet?</h2>
+        <p>Copy the instructions, paste them into Claude or Gemini, and add your topic at the end. Bring the HTML it writes back here.</p>
+        <CopyButton text={instructions}>Copy AI instructions</CopyButton>
+      </section>
+      {drafts.length > 0 && (
+        <section className="drafts" aria-label="Unsaved work">
+          <h2>Unsaved work on this computer</h2>
+          <p className="quiet">Anyone who uses this computer can open these. Save your deck to a file, then clear it here.</p>
           <ul>
-            {fixes.map((p, i) => (
-              <li key={i}>
-                {p.slide && <button className="link" onClick={() => onGo(p.slide! - 1)}>Slide {p.slide}</button>} {p.text}
+            {drafts.map((d) => (
+              <li key={d.id}>
+                <span><b>{d.title}</b> <time>{new Date(d.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time></span>
+                <button onClick={() => onDraft(d)}>Open</button>
+                <button onClick={() => { if (confirm(`Delete the unsaved copy of "${d.title}"? This cannot be undone.`)) dropDraft(d.id).then(refresh) }}>Delete</button>
               </li>
             ))}
           </ul>
-        </>
+          <button onClick={() => { if (confirm('Delete every unsaved copy on this computer? This cannot be undone.')) clearDrafts().then(refresh) }}>
+            Clear decks from this computer
+          </button>
+        </section>
       )}
-      {notes.length > 0 && (
-        <>
-          <h2>Changed when opening</h2>
-          <ul>{notes.map((p, i) => <li key={i}>{p.text}</li>)}</ul>
-        </>
-      )}
-    </section>
+      <footer>
+        <span>Decks stay on this computer. Nothing is uploaded.</span>
+        {update && <button className="link" onClick={update}>A new version is ready. Load it</button>}
+        <a href="/pen-test.html">Test a smart board pen</a>
+      </footer>
+    </main>
   )
 }
 
-function PasteDialog({ onOpen, onClose }: { onOpen: (text: string) => void; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+export function PasteDialog({ title, about, action, onText, onClose }: {
+  title: string
+  about?: string
+  action: string
+  onText: (text: string) => void
+  onClose: () => void
+}) {
   const [text, setText] = useState('')
-  useEffect(() => dialog.current!.showModal(), [])
   return (
-    <dialog ref={dialog} onClose={onClose}>
-      <h2>Paste the AI's reply</h2>
-      <p>Paste all of it. Any text around the HTML is ignored.</p>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Deck HTML" autoFocus />
+    <Dialog title={title} onClose={onClose}>
+      <p>{about ?? 'Paste all of it. Any text around the HTML is ignored.'}</p>
+      <textarea className="tall" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Deck HTML" autoFocus />
       <div className="row">
-        <button className="primary" disabled={!text.trim()} onClick={() => { onClose(); onOpen(text) }}>Open deck</button>
+        <button className="primary" disabled={!text.trim()} onClick={() => { onClose(); onText(text) }}>{action}</button>
         <button onClick={onClose}>Cancel</button>
       </div>
-    </dialog>
+    </Dialog>
   )
-}
-
-function CopyButton({ text, children }: { text: string; children: string }) {
-  const [state, setState] = useState('')
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setState('Copied')
-    } catch {
-      setState('Copying was blocked')
-    }
-    setTimeout(() => setState(''), 2000)
-  }
-  return <button onClick={copy} aria-live="polite">{state || children}</button>
 }

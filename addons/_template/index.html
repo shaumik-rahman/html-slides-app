@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My add-on</title>
+<style>
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-content: center; background: #17231f; color: #fff; font: 32px/1.5 Inter, "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif; }
+button { min-height: 60px; padding: 0 32px; font: inherit; }
+</style>
+</head>
+<body>
+<button>Clicked 0 times</button>
+<script>
+// Copy this folder to addons/<name>/, then name it in src/addons-host/runner.ts.
+// A larger add-on can keep its code in main.js beside this file. See addons/calculator.
+const button = document.querySelector('button')
+let clicks = 0
+const draw = () => { button.textContent = `Clicked ${clicks} times` }
+button.onclick = () => { clicks++; draw(); HtmlSlides.save({ clicks }) }
+HtmlSlides.start(({ params, state }) => { clicks = state?.clicks ?? 0; draw() })
+</script>
+</body>
+</html>

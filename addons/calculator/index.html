@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calculator</title>
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 1.6vmin; padding: 2.4vmin; background: #17231f; color: #f2f5f3; font: 500 4.4vmin/1.3 Inter, "Segoe UI", system-ui, sans-serif; border-radius: 16px; }
+#past { overflow-y: auto; margin: 0; padding: 0; list-style: none; text-align: right; color: #a9bbb4; }
+#past button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: .6vmin 1vmin; cursor: pointer; overflow-wrap: anywhere; }
+#past b { color: #f2f5f3; font-weight: 600; }
+#entry { width: 100%; padding: 1.4vmin 2vmin; border: 0; border-radius: 10px; background: #0c1512; color: #fff; font: inherit; font-size: 7.4vmin; font-weight: 600; text-align: right; }
+#hint { min-height: 1.3em; text-align: right; color: #f2b84b; }
+#keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.2vmin; }
+#keys button { min-height: 9.6vmin; border: 0; border-radius: 10px; background: #2b3b35; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+#keys button.digit { background: #40544d; }
+#keys button.equals { background: #f2b84b; color: #17231f; }
+#keys button:active { filter: brightness(1.3); }
+:focus-visible { outline: 3px solid #f2b84b; outline-offset: 1px; }
+</style>
+</head>
+<body>
+<ol id="past" aria-label="History"></ol>
+<div>
+  <input id="entry" inputmode="none" autocomplete="off" spellcheck="false" aria-label="Calculation">
+  <div id="hint" role="status"></div>
+</div>
+<div id="keys"></div>
+<script src="./main.js"></script>
+</body>
+</html>

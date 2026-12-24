@@ -1,9 +1,9 @@
 import katex from 'katex'
 import katexCss from 'katex/dist/katex.min.css?inline'
-import { type Deck, slidesOf } from '../deck/load'
+import { blocksOf, type Deck } from '../deck/load'
+import { baseText, guardText, SLIDE_H, SLIDE_W } from './styles'
 
-export const SLIDE_W = 1920
-export const SLIDE_H = 1080
+export { SLIDE_H, SLIDE_W }
 
 const sheetFrom = (css: string) => {
   const sheet = new CSSStyleSheet()
@@ -11,76 +11,66 @@ const sheetFrom = (css: string) => {
   return sheet
 }
 
-// Defaults a deck may override.
-const base = sheetFrom(`
-  :host { all: initial; display: block; }
-  .deck { font-family: "Inter", "Noto Sans Bengali", sans-serif; }
-  .slide { background: #fff; }
-  .block { margin: 0; box-sizing: border-box; }
-  [data-type="math"] { text-align: center; }
-  .app-placeholder {
-    width: 100%; height: 100%; min-height: 120px; box-sizing: border-box; padding: 32px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-    border: 4px dashed currentColor; border-radius: 16px; opacity: .65; text-align: center;
-    font: 400 32px/1.6 "Inter", "Noto Sans Bengali", sans-serif;
-  }
-  .app-placeholder b { font-size: 40px; }
-`)
+const base = sheetFrom(baseText)
+const guard = sheetFrom(guardText)
+export const mathText = katexCss.replace(/@font-face\s*{[^}]*}/g, '')
+const math = sheetFrom(mathText)
 
-// Rules a deck may not break, whatever its own CSS says.
-const guard = sheetFrom(`
-  .deck {
-    display: block !important; position: relative !important; margin: 0 !important; padding: 0 !important;
-    width: ${SLIDE_W}px !important; height: ${SLIDE_H}px !important; min-height: 0 !important;
-    max-width: none !important; transform: none !important; overflow: hidden !important;
-  }
-  .slide {
-    display: block !important; position: absolute !important; inset: 0 !important; margin: 0 !important;
-    width: ${SLIDE_W}px !important; height: ${SLIDE_H}px !important; min-height: 0 !important;
-    max-width: none !important; box-sizing: border-box !important; overflow: hidden !important;
-    transform: none !important; opacity: 1 !important; visibility: inherit !important;
-  }
-  .slide[data-app-off] { display: none !important; }
-  .slide > .block { position: absolute !important; }
-  .notes { display: none !important; }
-  [data-app-wait] { visibility: hidden !important; }
-  .katex-display { margin: 0 !important; text-align: inherit !important; }
-  .katex-display > .katex { text-align: inherit !important; }
-  .katex .brahmic_fallback { font-family: "Noto Serif Bengali", serif !important; }
-`)
-const math = sheetFrom(katexCss.replace(/@font-face\s*{[^}]*}/g, ''))
-
-const ADDON_NAMES: Record<string, string> = {
-  calculator: 'Calculator', model3d: '3D model', simulation: 'Simulation',
+export const ADDON_NAMES: Record<string, string> = {
+  calculator: 'Calculator', model3d: '3D model', simulation: 'Simulation', phet: 'PhET simulation',
 }
 
 /** Shows a deck inside a Shadow DOM, so deck and app styles cannot touch each other. */
 export class Stage {
-  readonly slides: HTMLElement[]
+  slides: HTMLElement[] = []
+  /** The slide being shown. */
+  shown?: HTMLElement
+  readonly root: ShadowRoot
+  private drawn = new Map<HTMLElement, HTMLElement>()
 
-  /** With `only`, the other slides are left empty: enough for a thumbnail. */
-  constructor(host: HTMLElement, deck: Deck, only?: number) {
-    const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
-    root.adoptedStyleSheets = [base, math, deck.sheet, guard]
-    const main = document.importNode(deck.main, only === undefined)
-    if (only !== undefined) {
-      slidesOf(deck.main).forEach((s, i) => main.append(document.importNode(s, i === only)))
-    }
-    this.slides = slidesOf(main)
-    this.slides.forEach(draw)
-    root.replaceChildren(main)
+  constructor(host: HTMLElement) {
+    this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
+  }
+
+  /**
+   * Draw the deck. Slides that have not changed keep their elements. Those that
+   * `wanted` leaves out are empty, which is enough to keep their place in the order.
+   */
+  update(deck: Deck, wanted: (index: number) => boolean = () => true) {
+    const drawn = new Map<HTMLElement, HTMLElement>()
+    this.slides = deck.slides.map((source, i) => {
+      if (!wanted(i)) return document.importNode(source, false)
+      const slide = this.drawn.get(source) ?? draw(document.importNode(source, true))
+      drawn.set(source, slide)
+      return slide
+    })
+    this.drawn = drawn
+    const main = document.importNode(deck.shell, false)
+    this.slides.forEach((s) => s.removeAttribute('data-app-off'))
+    main.append(...this.slides)
     main.addEventListener('click', (e) => {
       const link = (e.target as Element).closest('a')
       if (!link) return
       e.preventDefault() // never navigate away from the app
       if (/^https?:/.test(link.href)) window.open(link.href, '_blank', 'noopener')
     })
+    this.root.adoptedStyleSheets = [base, math, deck.sheet, guard]
+    this.root.replaceChildren(main)
+    // Some decks hide every slide until a script picks one.
+    for (const slide of drawn.values()) {
+      if (!slide.hasAttribute('data-app-off') && getComputedStyle(slide).display === 'none') slide.setAttribute('data-app-show', '')
+    }
+  }
+
+  /** The drawn block with this id on the slide being shown. */
+  block(id: string): HTMLElement | undefined {
+    return this.shown && blocksOf(this.shown).find((b) => b.id === id)
   }
 
   /** Show one slide with its first `revealed` clicks played. */
   show(index: number, revealed = Infinity) {
     this.slides.forEach((s, i) => s.toggleAttribute('data-app-off', i !== index))
-    const slide = this.slides[index]
+    const slide = (this.shown = this.slides[index])
     const shown = new Set(stepsOf(slide).slice(0, revealed))
     slide.querySelectorAll<HTMLElement>('[data-step]').forEach((el) => {
       el.toggleAttribute('data-app-wait', !shown.has(stepNumber(el)))
@@ -96,7 +86,7 @@ export const stepsOf = (slide: Element) =>
     .filter((n) => n > 0)
     .sort((a, b) => a - b)
 
-function draw(slide: HTMLElement) {
+function draw(slide: HTMLElement): HTMLElement {
   slide.querySelectorAll<HTMLElement>('[data-math]').forEach((el) => {
     katex.render(el.dataset.math ?? '', el, {
       displayMode: el.classList.contains('block'),
@@ -112,8 +102,32 @@ function draw(slide: HTMLElement) {
     el.replaceChildren(placeholder(ADDON_NAMES[el.dataset.addon ?? ''] ?? 'Unknown add-on', about))
   })
   slide.querySelectorAll('img').forEach((img) => {
-    if (!img.getAttribute('src')) img.replaceWith(placeholder('Picture needed', img.alt))
+    if (img.getAttribute('src')) return
+    const box = placeholder('Picture needed', img.alt)
+    if (img.classList.contains('block')) {
+      // The picture is the block itself, so the box takes its place.
+      box.classList.add(...img.classList)
+      box.id = img.id
+      box.style.cssText = img.style.cssText
+      box.dataset.type = 'image'
+      img.replaceWith(box)
+    } else {
+      img.toggleAttribute('data-app-gone', true)
+      img.after(box)
+    }
   })
+  return slide
+}
+
+/** A copy of a drawn element without anything that drawing or editing added. */
+export function undraw(el: HTMLElement): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('.app-placeholder').forEach((e) => e.remove())
+  copy.querySelectorAll('[data-math]').forEach((e) => e.replaceChildren())
+  for (const e of [copy, ...copy.querySelectorAll('*')]) {
+    for (const name of ['data-app-gone', 'data-app-wait', 'data-app-live', 'contenteditable', 'spellcheck']) e.removeAttribute(name)
+  }
+  return copy
 }
 
 function placeholder(title: string, about: string) {

@@ -1,11 +1,12 @@
 {
   "name": "html-slides-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "addons": "node scripts/build-addons.mjs",
+    "dev": "npm run addons && vite",
+    "build": "npm run addons && tsc && vite build",
     "preview": "vite preview",
     "test": "playwright test"
   },
@@ -17,15 +18,19 @@
     "@fontsource/source-serif-4": "5.3.2",
     "dompurify": "3.5.2",
     "katex": "0.19.1",
+    "perfect-freehand": "1.2.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@google/model-viewer": "4.4.0",
     "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
+    "mathjs": "15.3.0",
+    "three": "0.183.2",
     "typescript": "7.1.2",
     "vite": "8.4.6"
   }

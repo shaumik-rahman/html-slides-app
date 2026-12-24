@@ -1,0 +1,132 @@
+import { getStroke } from 'perfect-freehand'
+
+export type Tool = 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse'
+/** x and y in slide pixels, and pressure from 0 to 1. */
+export type Point = [number, number, number]
+
+export interface Stroke {
+  tool: Tool
+  color: string
+  size: number
+  points: Point[]
+  /** The pressure came from a real pen. Otherwise line width follows speed. */
+  pressure?: boolean
+}
+
+const TOOLS: Tool[] = ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse']
+
+/** Read saved ink, leaving out anything damaged. */
+export function readInk(value: unknown): Record<string, Stroke[]> {
+  if (!value || typeof value !== 'object') return {}
+  const good = (s: Stroke) =>
+    TOOLS.includes(s?.tool) && /^#[0-9a-f]{3,8}$/i.test(s.color) && Number.isFinite(s.size) &&
+    Array.isArray(s.points) && s.points.length > 0 &&
+    s.points.every((p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite))
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([id, list]) => [id, Array.isArray(list) ? list.filter(good) : []] as const)
+      .filter(([, list]) => list.length),
+  )
+}
+
+const n = (v: number) => Math.round(v * 10) / 10
+
+/** The stroke as SVG path data. Pens are filled outlines; everything else is drawn as a line. */
+export function pathOf(s: Stroke, finished = true): string {
+  const [x0, y0] = s.points[0]
+  const [x1, y1] = s.points.at(-1)!
+  switch (s.tool) {
+    case 'pen': {
+      const outline = getStroke(s.points, {
+        size: s.size, thinning: s.pressure ? 0.55 : 0.25, smoothing: 0.5, streamline: 0.35,
+        simulatePressure: !s.pressure, last: finished,
+      })
+      if (outline.length < 3) return ''
+      let d = `M${n(outline[0][0])} ${n(outline[0][1])}Q`
+      outline.forEach(([x, y], i) => {
+        const [a, b] = outline[(i + 1) % outline.length]
+        d += `${n(x)} ${n(y)} ${n((x + a) / 2)} ${n((y + b) / 2)} `
+      })
+      return `${d}Z`
+    }
+    case 'highlighter': {
+      if (s.points.length < 3) return `M${n(x0)} ${n(y0)}L${n(x1 + 0.1)} ${n(y1)}`
+      let d = `M${n(x0)} ${n(y0)}`
+      for (let i = 1; i < s.points.length - 1; i++) {
+        const [x, y] = s.points[i]
+        const [a, b] = s.points[i + 1]
+        d += `Q${n(x)} ${n(y)} ${n((x + a) / 2)} ${n((y + b) / 2)}`
+      }
+      return `${d}L${n(x1)} ${n(y1)}`
+    }
+    case 'line':
+      return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}`
+    case 'arrow': {
+      const angle = Math.atan2(y1 - y0, x1 - x0)
+      const head = Math.min(Math.max(28, s.size * 4), Math.hypot(x1 - x0, y1 - y0))
+      const wing = (turn: number) => `${n(x1 - head * Math.cos(angle + turn))} ${n(y1 - head * Math.sin(angle + turn))}`
+      return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}M${wing(0.5)}L${n(x1)} ${n(y1)}L${wing(-0.5)}`
+    }
+    case 'rect':
+      return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`
+    case 'ellipse': {
+      const rx = Math.abs(x1 - x0) / 2
+      const ry = Math.abs(y1 - y0) / 2
+      const cy = (y0 + y1) / 2
+      return `M${n(Math.min(x0, x1))} ${n(cy)}a${n(rx)} ${n(ry)} 0 1 0 ${n(rx * 2)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-rx * 2)} 0Z`
+    }
+  }
+}
+
+export const widthOf = (s: Stroke) => (s.tool === 'highlighter' ? s.size * 4 : s.size)
+export const HIGHLIGHT_OPACITY = 0.4
+
+/** SVG attributes for a stroke, shared by the app, the PDF and the standalone file. */
+export const lookOf = (s: Stroke) =>
+  s.tool === 'pen'
+    ? { fill: s.color }
+    : {
+        fill: 'none', stroke: s.color, strokeWidth: widthOf(s), strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
+        ...(s.tool === 'highlighter' && { opacity: HIGHLIGHT_OPACITY }),
+      }
+
+/** Does the eraser, moving from a to b, touch this stroke? */
+export function touches(s: Stroke, a: Point, b: Point, radius: number): boolean {
+  const reach = radius + widthOf(s) / 2
+  const line = edgePoints(s)
+  if (line.length === 1) return distance(line[0], a, b) < reach
+  return line.some((p, i) => i > 0 && segmentsNear(line[i - 1], p, a, b, reach))
+}
+
+function edgePoints(s: Stroke): Point[] {
+  if (s.tool !== 'rect' && s.tool !== 'ellipse') return s.points
+  const [x0, y0] = s.points[0]
+  const [x1, y1] = s.points.at(-1)!
+  if (s.tool === 'rect') return [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [x0, y0, 0]]
+  return Array.from({ length: 33 }, (_, i): Point => {
+    const t = (i / 32) * 2 * Math.PI
+    return [(x0 + x1) / 2 + ((x1 - x0) / 2) * Math.cos(t), (y0 + y1) / 2 + ((y1 - y0) / 2) * Math.sin(t), 0]
+  })
+}
+
+function distance(p: Point, a: Point, b: Point): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+}
+
+function segmentsNear(p: Point, q: Point, a: Point, b: Point, reach: number): boolean {
+  const side = (o: Point, u: Point, v: Point) => (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+  const cross = side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0
+  return cross || Math.min(distance(p, a, b), distance(q, a, b), distance(a, p, q), distance(b, p, q)) < reach
+}
+
+/** Writing as SVG text, for pages that React does not draw. */
+export function inkSvg(strokes: Stroke[]): string {
+  const paths = strokes.map((s) => {
+    const look = Object.entries(lookOf(s)).map(([k, v]) => `${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${v}"`)
+    return `<path d="${pathOf(s)}" ${look.join(' ')}/>`
+  })
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" style="position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:2147483647;pointer-events:none">${paths.join('')}</svg>`
+}

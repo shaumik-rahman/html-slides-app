@@ -25,7 +25,7 @@ for (const [width, height] of [[1366, 768], [3840, 2160]]) {
     await expect(main(page).locator('#s1-title')).toBeVisible()
     await page.waitForTimeout(500)
     await expect(report(page)).toHaveCount(0)
-    await page.getByRole('button', { name: 'Present' }).click()
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
     const show = page.locator('.present > .slide-view')
     const scale = Math.min(width / 1920, height / 1080)
     // Full screen may change the window, so measure against the real one.
@@ -65,7 +65,7 @@ test('scripts and event code are removed and styling survives', async ({ page })
 
 test('deck and app styles cannot affect each other', async ({ page }) => {
   await paste(page, example)
-  const button = page.getByRole('button', { name: 'Present' })
+  const button = page.getByRole('button', { name: 'Present', exact: true })
   const before = await button.evaluate((b) => getComputedStyle(b).cssText + getComputedStyle(b).font)
   await page.getByRole('button', { name: 'Close deck' }).click()
   await paste(page, deck(
@@ -127,7 +127,7 @@ test('the Bangla sample is clean and uses the bundled fonts with the internet of
   const { nodeId } = await cdp.send('DOM.requestNode', { objectId: result.objectId! })
   const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
   expect(fonts.map((f) => f.familyName)).toEqual(['Noto Sans Bengali'])
-  await page.getByRole('button', { name: 'Present' }).click()
+  await page.getByRole('button', { name: 'Present', exact: true }).click()
   await page.keyboard.press('ArrowRight')
   await page.screenshot({ path: 'test-results/bangla-1.png' })
   await page.keyboard.press('ArrowRight')
@@ -172,7 +172,7 @@ test('on-screen buttons, thumbnails and copied instructions work', async ({ page
   await page.getByRole('button', { name: 'Slide 2' }).click()
   await expect(main(page).locator('#s2-title')).toBeVisible()
   await page.screenshot({ path: 'test-results/deck.png' })
-  await page.getByRole('button', { name: 'Present' }).click()
+  await page.getByRole('button', { name: 'Present', exact: true }).click()
   await page.getByRole('button', { name: 'Next' }).click()
   await page.keyboard.press(' ') // the tapped button must not swallow the space bar
   await page.keyboard.press(' ')

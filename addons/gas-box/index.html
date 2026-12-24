@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gas in a box</title>
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #0d1513; color: #f2f5f3; font: 24px/1.4 Inter, "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif; }
+canvas { width: 100%; height: 100%; display: block; }
+form { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 8px 28px; align-items: end; padding: 14px 20px; background: #17231f; }
+label { display: grid; white-space: nowrap; }
+output { font-weight: 700; font-variant-numeric: tabular-nums; }
+input { width: 100%; height: 40px; accent-color: #f2b84b; }
+button { min-width: 120px; min-height: 60px; border: 0; border-radius: 10px; background: #f2b84b; color: #17231f; font: inherit; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas></canvas>
+<form>
+  <label><span>Temperature <output id="t"></output></span><input id="temp" type="range" min="150" max="600" step="10" value="300"></label>
+  <label><span>Volume <output id="v"></output></span><input id="vol" type="range" min="40" max="100" value="60"></label>
+  <label><span>Molecules <output id="m"></output></span><input id="count" type="range" min="20" max="150" step="10" value="100"></label>
+  <button type="button" id="run">Pause</button>
+</form>
+<script>
+const canvas = document.querySelector('canvas'), g = canvas.getContext('2d')
+const $ = (id) => document.getElementById(id)
+const inputs = ['temp', 'vol', 'count']
+const RADIUS = 9
+let running = true, balls = [], hits = [], pressure = 0, last = 0
+
+const width = () => canvas.width * 0.72 * $('vol').value / 100
+// Speed goes with the square root of temperature.
+const speed = () => 16 * Math.sqrt($('temp').value)
+function fill() {
+  const n = +$('count').value
+  while (balls.length > n) balls.pop()
+  while (balls.length < n) {
+    // Two bell-curve speeds, as in a real gas, not one fixed speed.
+    const r = Math.sqrt(-2 * Math.log(1 - Math.random())) / Math.SQRT2, a = Math.random() * 2 * Math.PI
+    balls.push({ x: Math.random(), y: Math.random(), vx: r * Math.cos(a), vy: r * Math.sin(a) })
+  }
+}
+function label() {
+  $('t').textContent = $('temp').value + ' K'
+  $('v').textContent = $('vol').value + '%'
+  $('m').textContent = $('count').value
+}
+function step(dt, now) {
+  const w = width(), h = canvas.height, s = speed()
+  let push = 0
+  for (const b of balls) {
+    b.x += b.vx * s * dt / w
+    b.y += b.vy * s * dt / h
+    if (b.x < 0 || b.x > 1) { push += 2 * Math.abs(b.vx) * s; b.vx = b.x < 0 ? Math.abs(b.vx) : -Math.abs(b.vx); b.x = Math.min(1, Math.max(0, b.x)) }
+    if (b.y < 0 || b.y > 1) { push += 2 * Math.abs(b.vy) * s; b.vy = b.y < 0 ? Math.abs(b.vy) : -Math.abs(b.vy); b.y = Math.min(1, Math.max(0, b.y)) }
+  }
+  hits.push([now, push / (2 * (w + h))])
+  while (now - hits[0][0] > 1500) hits.shift()
+  const span = Math.max(200, now - hits[0][0]) / 1000
+  pressure = hits.reduce((sum, [, p]) => sum + p, 0) / span
+}
+function draw() {
+  const w = width(), h = canvas.height
+  g.clearRect(0, 0, canvas.width, h)
+  g.fillStyle = '#16241f'
+  g.fillRect(0, 0, w, h)
+  g.fillStyle = '#c9d4cf'
+  g.fillRect(w, 0, 14, h)
+  const hot = ($('temp').value - 150) / 450
+  g.fillStyle = `hsl(${210 - 190 * hot} 85% 65%)`
+  for (const b of balls) {
+    g.beginPath()
+    g.arc(RADIUS + b.x * (w - 2 * RADIUS), RADIUS + b.y * (h - 2 * RADIUS), RADIUS, 0, 7)
+    g.fill()
+  }
+  // The gauge. In two dimensions p = N <vx^2> / area, and <vx^2> = 16^2 T / 2 here.
+  // Full scale is the most the sliders allow: 150 molecules at 600 K in 40% of the box.
+  const most = 150 * (256 * 600 / 2) / (canvas.width * 0.72 * 0.4 * h)
+  const x = canvas.width * 0.79, top = 60, tall = h - 90, part = Math.min(1, pressure / most)
+  g.fillStyle = '#26352f'
+  g.fillRect(x, top, 60, tall)
+  g.fillStyle = '#f2b84b'
+  g.fillRect(x, top + tall * (1 - part), 60, tall * part)
+  g.fillStyle = '#f2f5f3'
+  g.font = '600 28px Inter, "Segoe UI", system-ui, sans-serif'
+  g.fillText('Pressure', x, 40)
+}
+function frame(now) {
+  const { clientWidth: w, clientHeight: h } = canvas
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+  const dt = Math.min(0.05, (now - last) / 1000)
+  last = now
+  if (running && dt > 0 && w > 50 && h > 50) step(dt, now)
+  draw()
+  requestAnimationFrame(frame)
+}
+const save = () => HtmlSlides.save(Object.fromEntries(inputs.map((i) => [i, +$(i).value])))
+document.querySelector('form').addEventListener('input', () => { fill(); label() })
+document.querySelector('form').addEventListener('change', save)
+$('run').onclick = () => { running = !running; $('run').textContent = running ? 'Pause' : 'Run' }
+fill(); label(); requestAnimationFrame(frame)
+HtmlSlides.start(({ state }) => {
+  if (!state) return
+  for (const i of inputs) if (Number.isFinite(state[i])) $(i).value = state[i]
+  fill(); label()
+})
+</script>
+</body>
+</html>

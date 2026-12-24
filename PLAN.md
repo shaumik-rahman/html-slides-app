@@ -27,19 +27,19 @@ The app is a set of static files on an HTTPS web address that colleagues open in
 - **Browser:** Chrome or Edge on Windows first. Saving in place uses the File System Access API; where that is missing, fall back to download.
 - **Shared computers:** several colleagues may use the same smart board. Label autosaved copies with deck name and time, never open one without asking, and provide **Clear decks from this computer**.
 - **Hosting:** Vercel for now, project `html-slides-app`, at https://html-slides-app.vercel.app. Every push to `main` in the private GitHub repository `shaumik-rahman/html-slides-app` publishes the site. Vercel builds with `npm run build` and serves `dist`.
-- **Offline:** bundle every library. After the first load, the app must work with no internet (completed in Phase 7).
+- **Offline:** every library is bundled, and `sw.js` (written by `vite.config.ts`) keeps the whole app on the computer after the first visit. A new version loads when every open page is closed, or from the link on the home page.
+- **Room for the teacher:** while presenting, two buttons move the slide left or right in steps of 5% of the screen. The slide shrinks just enough that nothing is cut off, and stays there until moved back.
 
 | Need | Library |
 |---|---|
-| Drag, resize, rotate, snap | `moveable` |
 | Smooth ink | `perfect-freehand` |
 | Equations | `katex` |
 | Calculator engine | `mathjs` |
-| 3D models | `@google/model-viewer` |
+| 3D models | `@google/model-viewer` with `three` |
 | HTML cleaning | `dompurify` |
 | Tests | `playwright` |
 
-`moveable` has had no release since 2023. Use it only through a small wrapper in `src/editor/`, so it can be replaced without touching the rest.
+Dragging, resizing, turning and snapping are our own code in `src/editor/`. `moveable` was planned, but it has had no release since 2023 and does not know about the Shadow DOM.
 
 Check each library's current docs and licence when installing it.
 
@@ -48,14 +48,17 @@ Check each library's current docs and licence when installing it.
 ```
 SLIDE_SPEC.md          format given to the AI
 PLAN.md                this file
-src/deck/              load, clean, validate, merge, save
-src/stage/             scaling, slide navigation, steps
-src/editor/            selection, moveable, text editing, property panel
-src/ink/               pen tools, stroke storage, rendering
-src/addons-host/       iframe windows and messages
-src/print/             PDF view
+ADDON_SPEC.md          format given to the AI for simulations
+src/App.tsx            home page, opening decks
+src/DeckScreen.tsx     the editor screen: menus, saving, exports
+src/deck/              load, clean, check, edit, merge, save, tidy
+src/stage/             drawing slides, presenting, notes window
+src/editor/            selection, handles, text editing, side panel
+src/ink/               pen tools and stroke drawing
+src/addons-host/       runs add-ons in closed frames
+src/print/             PDF, and the file that opens without the app
 src/history.ts         one shared undo stack
-addons/<name>/         each add-on: manifest.json + index.html
+addons/<name>/         each add-on, built into one HTML file by scripts/build-addons.mjs
 addons/_template/      starting point for new add-ons
 samples/               test decks
 tests/                 Playwright tests
@@ -88,10 +91,11 @@ Slides stay clean. Everything the app adds lives in one block at the end of the 
 
 The AI never sees `deck-data` or image contents, so its reply never contains them. The app must put them back.
 
-- **Copying out:** remove `deck-data`. Replace each embedded image with `src="" data-asset="img3"`, and keep the real image in the app. Include the deck's styles when copying one slide.
+- **Copying out:** remove `deck-data`. Replace each embedded image with `src="" data-asset="img-…"`. The name is made from the picture itself, so the app needs no list to put it back. Include the deck's styles when copying one slide.
 - **Pasting back:** restore images by their `data-asset` name. If the AI dropped or invented a name, show an image placeholder and list it.
 - **Update this deck from AI:** match slides and blocks by ID, then carry over ink, add-on state and files. Keep blank board pages, which the AI may leave out, after the slide they followed.
 - Before applying, show what was added, changed and removed. If a removed slide had ink, let the user keep that slide. If a changed slide has ink, mark it for checking, because the content under the ink may have moved.
+- If the AI restyles one slide, that slide gets its own copy of the CSS with every selector limited to it, so the others keep their look.
 - The whole update is one undo step.
 - Duplicating a slide or block gives the copy new IDs, and copies its ink and add-on data to them.
 
@@ -99,7 +103,7 @@ The AI never sees `deck-data` or image contents, so its reply never contains the
 
 Each add-on builds to one self-contained HTML file and runs through `srcdoc` in `<iframe sandbox="allow-scripts">`. It cannot reach the app or fetch app files, so the host passes in any data it needs, such as a 3D model as an ArrayBuffer.
 
-`manifest.json`: `id`, `name`, `icon`, `defaultWidth`, `defaultHeight`, `params`.
+`src/addons-host/bridge.js` is put at the start of every page. It handles the messages below, so an add-on only calls `HtmlSlides.start`, `HtmlSlides.save` and `HtmlSlides.snapshot`. It also takes a picture of any page drawn on a canvas or in SVG, and answers a regular check. If the answers stop, the app offers to start the add-on again. A content policy blocks all network access.
 
 | Direction | Message | Purpose |
 |---|---|---|
@@ -111,7 +115,7 @@ Each add-on builds to one self-contained HTML file and runs through `srcdoc` in 
 
 The sandbox must never include `allow-same-origin`. Without it, desktop Chrome kept the app running while an add-on looped forever; a plain iframe froze the app.
 
-Sandboxed frames report their origin as `"null"`, so check `event.source` against the known iframe instead. If no snapshot arrives within 3 seconds, use a labelled placeholder.
+Sandboxed frames report their origin as `"null"`, so check `event.source` against the known iframe instead. If no snapshot arrives within a few seconds, use a labelled placeholder.
 
 An add-on can sit **on a slide** (saved, under the ink, printed) or **float** from the toolbar (above the ink, not printed).
 
@@ -119,11 +123,9 @@ An add-on can sit **on a slide** (saved, under the ink, printed) or **float** fr
 
 ## Phases
 
-Do one phase per Claude Code session. Commit when its "Done when" list passes. Do not start the next phase before that.
+**Status:** all phases are built and pass the automatic checks (`npm test`, in Chrome). The checks still open need a person, the smart board or real decks.
 
 ### Phase 1: Load and present
-
-**Status:** built and published. The unticked checks below need real decks and the smart board.
 
 - Load a deck by file picker, drag and drop, or pasting HTML.
 - Clean and validate it. Measure each slide after rendering, to catch text that overflows the slide or overlaps other text. List problems in plain words, with a **Copy fix request** button that produces a message to paste back to the AI.
@@ -150,16 +152,16 @@ The edits needed to fix a deck before class. The rest are in Phase 5.
 - Bangla typing with the Windows Bangla keyboard and Avro. Do not save, undo or re-render in the middle of composing a letter.
 - Replace an image. Shrink to 1920 px wide and embed in the file.
 - Slides: add, duplicate, delete, reorder.
-- One undo stack for everything, which ink joins in Phase 3.
+- One undo stack for everything, ink included.
 - Autosave to IndexedDB, and save to the original file.
 - **Update this deck from AI**, **Copy slide for AI** and **Replace slide from AI**, as described above.
 
 **Done when**
-- [ ] At any zoom level, a dragged block stays under the pointer.
-- [ ] Save, reload and compare: every position and text is identical.
-- [ ] Twenty mixed edits followed by twenty undos restore the original deck.
-- [ ] A Bangla sentence typed with each keyboard is stored exactly as typed, and undo never leaves a broken letter.
-- [ ] A slide with a large photo copies to the AI as a short message, and the photo is back after pasting the reply.
+- [x] At any zoom level, a dragged block stays under the pointer.
+- [x] Save, reload and compare: every position and text is identical.
+- [x] Twenty mixed edits followed by twenty undos restore the original deck.
+- [ ] A Bangla sentence typed with each keyboard is stored exactly as typed, and undo never leaves a broken letter. (Passes with simulated input; try Avro and the Windows keyboard on the board.)
+- [x] A slide with a large photo copies to the AI as a short message, and the photo is back after pasting the reply.
 
 ### Phase 3: Annotate
 
@@ -173,9 +175,9 @@ The edits needed to fix a deck before class. The rest are in Phase 5.
 - Toolbar buttons at least 56 px, and a toolbar that can move to either side of the board.
 
 **Done when**
-- [ ] Ink stays in exactly the same place on the slide after resizing the window and after reloading.
+- [x] Ink stays in exactly the same place on the slide after resizing the window and after reloading.
 - [ ] It has been tried on the actual smart board, with pen, finger and palm.
-- [ ] After **Update this deck from AI**, ink on slides that kept their IDs is still there, and ink on removed slides is offered back, not lost.
+- [x] After **Update this deck from AI**, ink on slides that kept their IDs is still there, and ink on removed slides is offered back, not lost.
 
 ### Phase 4: PDF export
 
@@ -185,22 +187,22 @@ The edits needed to fix a deck before class. The rest are in Phase 5.
 - Wait for fonts and images before calling `window.print()`.
 
 **Done when**
-- [ ] Page count matches slide count, with no blank pages.
-- [ ] English slide text can be selected and searched in the PDF.
+- [x] Page count matches slide count, with no blank pages.
+- [x] English slide text can be selected and searched in the PDF.
 - [ ] Bangla looks correct on every page, using the bundled fonts. Searching or copying Bangla from the PDF is not promised: in a Chrome test, stray spaces appeared inside words such as ক্ষুদ্র.
-- [ ] Ink lines up with the slide content exactly.
+- [x] Ink lines up with the slide content exactly.
 
 ### Phase 5: Full editing
 
-- Shift-click to select several. Rotate. Snap to slide centre and other blocks.
+- Shift-click, or draw a box, to select several. Rotate. Snap to slide centre and other blocks.
 - Superscript and subscript.
 - Property panel: font, size, colour, alignment, exact X / Y / W / H, layer order, duplicate.
 - Add new text, shape and image blocks. Paste or drop images.
 - Double-click an equation to edit its LaTeX.
 
 **Done when**
-- [ ] The Phase 2 checks still pass with several blocks selected and with rotated blocks.
-- [ ] Every property panel change can be undone.
+- [x] The Phase 2 checks still pass with several blocks selected and with rotated blocks.
+- [x] Every property panel change can be undone.
 
 ### Phase 6: Add-ons
 
@@ -212,9 +214,9 @@ Build the host and `_template` first, then one add-on at a time. Then replace th
 4. **PhET (optional):** embed by web address in a normal iframe. The app cannot take a snapshot of another website, so let the user add a screenshot for the PDF. Needs internet. Terms depend on the simulation's date: those released before 29 March 2026 are CC BY 4.0, with attribution shown. Check newer ones at https://phet.colorado.edu/en/licensing
 
 **Done when**
-- [ ] An add-on that crashes or loops forever does not lose slide or ink data.
-- [ ] Add-on state survives save and reload.
-- [ ] Every built-in add-on appears in the PDF as an image.
+- [x] An add-on that crashes or loops forever does not lose slide or ink data.
+- [x] Add-on state survives save and reload.
+- [x] Every built-in add-on appears in the PDF as an image. PhET is the exception: the user adds a picture.
 
 ### Phase 7: Finish
 
@@ -222,6 +224,12 @@ Build the host and `_template` first, then one add-on at a time. Then replace th
 - **Export standalone HTML:** the deck with its ink and a tiny viewer, to open anywhere without this app.
 - **Tidy a free-form deck:** measure each element of a deck that ignores the spec and convert it to positioned blocks.
 - Presenter view with notes and timer in a second window.
+
+**Done when**
+- [x] After one visit, the app opens, presents and runs add-ons with the internet off.
+- [x] An exported file opens by itself with steps, equations and writing.
+- [x] A free-form deck keeps its look after tidying, and every piece can be moved.
+- [ ] The notes window works with the smart board as a second screen.
 
 ## Still to decide
 
