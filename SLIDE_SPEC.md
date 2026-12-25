@@ -17,7 +17,7 @@ Return one complete HTML file and nothing else. It must contain no JavaScript, n
 7. Body text is at least 32 px and titles at least 64 px, because slides are read from across a room.
 8. Put shared styles in one `<style>` tag. Start every selector with `.deck`. Define colours and fonts as variables on `.deck`, not on `:root` or `body`.
 9. IDs are permanent. When you revise a deck, keep the ID of every slide and block that still exists. Handwritten notes are attached to those IDs. Never reuse an old ID for something new.
-10. Use only the fonts listed below. The app includes them, so they work without internet.
+10. Use only the fonts listed below. The app includes them, except Times New Roman, which Windows and macOS have, so they work without internet.
 11. If an image has a `data-asset` attribute, the app is holding the real picture. Keep `src=""` and the `data-asset` value exactly as they are, and never invent a `data-asset` value yourself.
 
 ## Fonts
@@ -27,8 +27,10 @@ Return one complete HTML file and nothing else. It must contain no JavaScript, n
 | Sans-serif | `"Inter", "Noto Sans Bengali", sans-serif` |
 | Serif | `"Source Serif 4", "Noto Serif Bengali", serif` |
 | Code | `"JetBrains Mono", "Noto Sans Bengali", monospace` |
+| Lecture body text | `"Times New Roman", "Kalpurush", "Noto Sans Bengali", serif` |
+| Lecture headings | `"Times New Roman", "Hind Siliguri", "Noto Sans Bengali", serif`, with `font-weight` 600 or 700 |
 
-Copy the whole `font-family` value, including the Bengali font, even for an English deck. Equations use their own font automatically.
+Copy the whole `font-family` value, including the Bangla fonts, even for an English deck. Kalpurush has no bold, so do not make its Bangla text bold; use colour instead. Equations use their own font automatically.
 
 ## Bangla
 

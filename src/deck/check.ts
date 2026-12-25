@@ -1,5 +1,5 @@
 import katex from 'katex'
-import { DECK_FONTS, fontsReady } from '../fonts'
+import { BANGLA_FONTS, DECK_FONTS, fontsReady } from '../fonts'
 import { SLIDE_H, SLIDE_W, Stage } from '../stage/stage'
 import { blocksOf, checkStructure, type Deck, type Problem } from './load'
 
@@ -105,7 +105,7 @@ function checkSlide(slide: HTMLElement, problems: string[]): Finding {
         const families = style.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''))
         if (!DECK_FONTS.includes(families[0])) oddFonts.add(families[0])
         if (BANGLA.test(t.data)) {
-          if (!families.some((f) => f.endsWith('Bengali'))) plainBangla = true
+          if (!families.some((f) => BANGLA_FONTS.includes(f))) plainBangla = true
           if (parseFloat(style.lineHeight) < size * 1.25) tight = true
         }
       }

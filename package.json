@@ -11,6 +11,7 @@
     "test": "playwright test"
   },
   "dependencies": {
+    "@fontsource/hind-siliguri": "5.3.1",
     "@fontsource/inter": "5.3.2",
     "@fontsource/jetbrains-mono": "5.3.1",
     "@fontsource/noto-sans-bengali": "5.3.1",

@@ -108,6 +108,37 @@ test('an equation that does not fit is reported, and one that fits is not', asyn
   await expect(report(page)).not.toContainText('"fits"')
 })
 
+test('lecture fonts are the ones used, also in an exported file', async ({ page, context }) => {
+  const stack = (f: string) => `"Times New Roman","${f}","Noto Sans Bengali",serif`
+  await paste(page, deck(
+    `<section class="slide" id="s1">${text('h', 'left:100px;top:100px;width:1500px;font-weight:700;font-size:80px', 'নিউটনের দ্বিতীয় সূত্র')}${text('b', 'left:100px;top:400px;width:1500px', 'ভরবেগের পরিবর্তনের হার প্রযুক্ত বলের সমানুপাতিক। ক্ষুদ্র')}</section>`,
+    `.deck #h{font-family:${stack('Hind Siliguri')}} .deck #b{font-family:${stack('Kalpurush')}}`,
+  ))
+  await expect(main(page).locator('#h')).toBeVisible()
+  await page.waitForFunction(() => [...document.fonts].every((f) => f.status === 'loaded'))
+  await expect(report(page)).toHaveCount(0)
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('DOM.enable')
+  await cdp.send('CSS.enable')
+  for (const [id, family] of [['h', 'Hind Siliguri'], ['b', 'Kalpurush']]) {
+    await (await main(page).locator(`#${id}`).elementHandle())!.evaluate((el) => ((window as any).target = el))
+    const { result } = await cdp.send('Runtime.evaluate', { expression: 'window.target' })
+    await cdp.send('DOM.getDocument')
+    const { nodeId } = await cdp.send('DOM.requestNode', { objectId: result.objectId! })
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
+    // The spaces come from Times New Roman or what stands in for it.
+    expect(fonts.filter((f) => f.isCustomFont).map((f) => f.familyName)).toEqual([expect.stringContaining(family)])
+  }
+  await page.screenshot({ path: 'test-results/lecture-fonts.png' })
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'File', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Export to open without this app' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const html = readFileSync(await (await download).path(), 'utf8')
+  expect(html).toMatch(/font-family:\s*["']?Kalpurush/)
+  expect(html).toMatch(/font-family:\s*["']?Hind Siliguri/)
+})
+
 test('the Bangla sample is clean and uses the bundled fonts with the internet off', async ({ page, context }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/')

@@ -25,6 +25,14 @@ const FAMILIES: Record<string, string> = {
   Inter: `"Inter", "Noto Sans Bengali", sans-serif`,
   'Source Serif 4': `"Source Serif 4", "Noto Serif Bengali", serif`,
   'JetBrains Mono': `"JetBrains Mono", "Noto Sans Bengali", monospace`,
+  'Times New Roman + Kalpurush': `"Times New Roman", "Kalpurush", "Noto Sans Bengali", serif`,
+  'Times New Roman + Hind Siliguri': `"Times New Roman", "Hind Siliguri", "Noto Sans Bengali", serif`,
+}
+const namesIn = (family: string) => family.split(',').map((f) => f.trim().replace(/["']/g, ''))
+/** The choice that this font-family is, or else its first font. */
+const fontOf = (family: string) => {
+  const names = namesIn(family)
+  return Object.keys(FAMILIES).find((k) => namesIn(FAMILIES[k]).join() === names.join()) ?? names[0]
 }
 const BASIC = ['#ffffff', '#000000', '#e5383b', '#f2b84b', '#2a9d5c', '#2f7de1']
 
@@ -57,7 +65,7 @@ export function Panel(props: Props) {
     const s = getComputedStyle(el)
     setLook({
       color: toHex(s.color), background: toHex(s.backgroundColor), size: String(Math.round(parseFloat(s.fontSize) * 10) / 10),
-      align: s.textAlign, font: s.fontFamily.split(',')[0].replace(/["']/g, ''), radius: String(parseFloat(s.borderTopLeftRadius) || 0),
+      align: s.textAlign, font: fontOf(s.fontFamily), radius: String(parseFloat(s.borderTopLeftRadius) || 0),
       line: String(Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || 1.5),
       bold: String(Number(s.fontWeight) >= 600), italic: String(s.fontStyle === 'italic'), rotate: String(parseFloat(s.rotate) || 0),
     })
