@@ -12,7 +12,7 @@ Return one complete HTML file and nothing else. Put all CSS and JavaScript insid
 2. It is used by touch on a large smart board and seen from across a room. Make buttons at least 56 px high, sliders at least 40 px high, and text at least 24 px. Put the controls at the top: while presenting, the app's own buttons lie over the bottom right of the slide.
 3. Use Pointer Events (`pointerdown`, `pointermove`, `pointerup`) for dragging, with `touch-action: none` on what is dragged.
 4. Label every quantity with its unit. Keep the physics correct, and write the formula used in a comment in the code.
-5. Use `requestAnimationFrame` with the real time between frames, so the speed is the same on every screen. Offer Pause and Reset.
+5. Use `requestAnimationFrame` with the real time between frames, so the speed is the same on every screen. Offer Pause and Reset. While the teacher writes on the slide, the app holds back `requestAnimationFrame` and its clock, so do not move things with `setInterval` or `Date`. The app also sets `devicePixelRatio`: size the canvas by it and do not draw at a higher resolution.
 6. Draw on a `<canvas>` or in inline SVG, so the app can take a picture of it for the PDF.
 7. Use a dark background unless asked otherwise. For fonts write `font-family: Inter, "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif`. Write labels in the language asked for, in Unicode Bangla if it is Bangla.
 8. Do not use `alert`, `confirm`, `prompt`, pop-up windows or links.

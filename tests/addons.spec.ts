@@ -248,3 +248,34 @@ function cube(): string {
   const chunk = (type: number, data: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length); h.writeUInt32LE(type, 4); return Buffer.concat([h, data]) }
   return Buffer.concat([head, chunk(0x4e4f534a, text), chunk(0x004e4942, bin)]).toString('base64')
 }
+
+test('a simulation waits while the pen is down, then goes on from the same place', async ({ page }) => {
+  const html = `<canvas></canvas><p id="n">0</p><script>
+    let time = 0, last = 0, jump = 0
+    requestAnimationFrame(function f(now) {
+      if (last) { time += now - last; jump = Math.max(jump, now - last) }
+      last = now
+      n.textContent = Math.round(time); n.dataset.jump = Math.round(jump)
+      requestAnimationFrame(f)
+    })
+  </script>`
+  await open(page, withFile(deck(slide('s1', addon('sim', 'simulation'))), 'sim', { name: 'a.html', data: html }))
+  await present(page)
+  const n = frame(page, 'sim').locator('#n')
+  const time = async () => Number(await n.textContent())
+  const first = await time()
+  await page.waitForTimeout(400)
+  expect(await time()).toBeGreaterThan(first)
+  await page.getByRole('button', { name: 'Pen', exact: true }).click()
+  await page.mouse.move(700, 400)
+  await page.mouse.down()
+  await page.mouse.move(760, 430, { steps: 3 })
+  await page.waitForTimeout(200)
+  const held = await time()
+  await page.waitForTimeout(1500)
+  expect(await time()).toBe(held)
+  await page.mouse.up()
+  await page.waitForTimeout(1400)
+  expect(await time()).toBeGreaterThan(held + 200)
+  expect(Number(await n.getAttribute('data-jump'))).toBeLessThan(700)
+})

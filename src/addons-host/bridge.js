@@ -11,6 +11,34 @@
     return getContext.call(this, kind, /webgl/.test(kind) ? { ...options, preserveDrawingBuffer: true } : options)
   }
 
+  // The app says how fast to draw. While it says 'wait', time stands still for the
+  // page, so a moving picture goes on afterwards from where it was.
+  const nextFrame = requestAnimationFrame.bind(window)
+  const clock = performance.now.bind(performance)
+  const SLOW_MS = 30
+  let pace = 'run', lost = 0, stopped, asked = false, drawn = 0, count = 0
+  let calls = new Map()
+  const ask = () => { if (!asked && calls.size && pace !== 'wait') { asked = true; nextFrame(draw) } }
+  const draw = (time) => {
+    asked = false
+    if (pace === 'wait') return
+    if (pace === 'slow' && time - drawn < SLOW_MS) return ask()
+    drawn = time
+    const all = calls
+    calls = new Map()
+    for (const f of all.values()) try { f(Math.max(0, time - lost)) } catch (e) { reportError(e) }
+    ask()
+  }
+  const setPace = (next) => {
+    if (next === 'wait') stopped ??= clock()
+    else if (stopped !== undefined) { lost += clock() - stopped; stopped = undefined }
+    pace = next
+    ask()
+  }
+  window.requestAnimationFrame = (f) => { calls.set(++count, f); ask(); return count }
+  window.cancelAnimationFrame = (id) => { calls.delete(id) }
+  performance.now = () => (stopped ?? clock()) - lost
+
   window.HtmlSlides = {
     /** Called once with { params, state, files }. `state` is whatever was last saved, or undefined. */
     start(f) { begin = f; start() },
@@ -88,6 +116,7 @@
   addEventListener('message', async ({ source, data }) => {
     if (source !== parent || !data || data.slides !== 1) return
     if (data.type === 'init') { given = data; start() }
+    if (data.type === 'pace') setPace(data.pace)
     if (data.type === 'ping') tell({ type: 'pong' })
     if (data.type === 'snapshot') {
       let dataUrl

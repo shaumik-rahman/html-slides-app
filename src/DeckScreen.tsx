@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import logo from './assets/udvash.png'
 import { type Opened, PasteDialog } from './App'
 import { applyUpdate, deckForAi, instructions, planUpdate, replaceSlide, slideForAi, type Update } from './deck/ai'
 import { checkDeck, fixRequest } from './deck/check'
@@ -20,6 +21,8 @@ import { Thumbnails } from './stage/Thumbnails'
 import { askFile, CopyButton, copyText, Dialog, Icon, isTyping, Menu } from './ui'
 
 const AUTOSAVE_MS = 1500
+/** Longer in a show, because copying a big deck can hold up the pen for a moment. */
+const AUTOSAVE_SHOW_MS = 6000
 const BIG = 20_000_000
 
 interface Props {
@@ -114,9 +117,9 @@ export function DeckScreen({ opened, onOpen, onPaste, onClose, onError }: Props)
       dropDraft(opened.draftId).catch(() => {})
       return
     }
-    autosave.current = setTimeout(() => keep(deck), AUTOSAVE_MS)
+    autosave.current = setTimeout(() => keep(deck), presenting ? AUTOSAVE_SHOW_MS : AUTOSAVE_MS)
     return () => clearTimeout(autosave.current)
-  }, [deck, dirty, keep, opened.draftId])
+  }, [deck, dirty, keep, opened.draftId, presenting])
   useEffect(() => {
     const leave = (e: BeforeUnloadEvent) => {
       editor.current?.finishText()
@@ -275,6 +278,7 @@ export function DeckScreen({ opened, onOpen, onPaste, onClose, onError }: Props)
         <button onClick={() => save()} disabled={!dirty && !typing}>Save</button>
         <button onClick={() => present(true)}>Present with notes</button>
         <button className="primary" onClick={() => present()}>Present</button>
+        <img className="logo" src={logo} alt="Udvash" />
       </header>
 
       <aside>

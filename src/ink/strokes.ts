@@ -5,6 +5,9 @@ export type Tool = 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse'
 /** x and y in slide pixels, and pressure from 0 to 1. */
 export type Point = [number, number, number]
 
+/** How the line is drawn. Without one, a pen line gets its width from pressure or speed; 'even' is a plain line. */
+export type LineType = 'even' | 'dashed' | 'dotted' | 'dashdot'
+
 export interface Stroke {
   tool: Tool
   color: string
@@ -12,15 +15,17 @@ export interface Stroke {
   points: Point[]
   /** The pressure came from a real pen. Otherwise line width follows speed. */
   pressure?: boolean
+  line?: LineType
 }
 
 const TOOLS: Tool[] = ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'path']
+const LINES: LineType[] = ['even', 'dashed', 'dotted', 'dashdot']
 
 /** Read saved ink, leaving out anything damaged. */
 export function readInk(value: unknown): Record<string, Stroke[]> {
   if (!value || typeof value !== 'object') return {}
   const good = (s: Stroke) =>
-    TOOLS.includes(s?.tool) && /^#[0-9a-f]{3,8}$/i.test(s.color) && Number.isFinite(s.size) &&
+    TOOLS.includes(s?.tool) && (s.line === undefined || LINES.includes(s.line)) && /^#[0-9a-f]{3,8}$/i.test(s.color) && Number.isFinite(s.size) &&
     Array.isArray(s.points) && s.points.length > 0 &&
     s.points.every((p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite))
   return Object.fromEntries(
@@ -38,6 +43,7 @@ export function pathOf(s: Stroke, finished = true): string {
   const [x1, y1] = s.points.at(-1)!
   switch (s.tool) {
     case 'pen': {
+      if (s.line) return smooth(s.points)
       const outline = getStroke(s.points, {
         size: s.size, thinning: s.pressure ? 0.55 : 0.25, smoothing: 0.5, streamline: 0.35,
         simulatePressure: !s.pressure, last: finished,
@@ -50,23 +56,15 @@ export function pathOf(s: Stroke, finished = true): string {
       })
       return `${d}Z`
     }
-    case 'highlighter': {
-      if (s.points.length < 3) return `M${n(x0)} ${n(y0)}L${n(x1 + 0.1)} ${n(y1)}`
-      let d = `M${n(x0)} ${n(y0)}`
-      for (let i = 1; i < s.points.length - 1; i++) {
-        const [x, y] = s.points[i]
-        const [a, b] = s.points[i + 1]
-        d += `Q${n(x)} ${n(y)} ${n((x + a) / 2)} ${n((y + b) / 2)}`
-      }
-      return `${d}L${n(x1)} ${n(y1)}`
-    }
+    case 'highlighter':
+      return smooth(s.points)
     case 'path':
       return `M${s.points.map(([x, y]) => `${n(x)} ${n(y)}`).join('L')}`
     case 'line':
       return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}`
     case 'arrow': {
       const [a, b] = wings(s)
-      return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}M${n(a[0])} ${n(a[1])}L${n(x1)} ${n(y1)}L${n(b[0])} ${n(b[1])}`
+      return `${shaft(s)}M${n(a[0])} ${n(a[1])}L${n(x1)} ${n(y1)}L${n(b[0])} ${n(b[1])}`
     }
     case 'rect':
       return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`
@@ -77,6 +75,41 @@ export function pathOf(s: Stroke, finished = true): string {
       return `M${n(Math.min(x0, x1))} ${n(cy)}a${n(rx)} ${n(ry)} 0 1 0 ${n(rx * 2)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-rx * 2)} 0Z`
     }
   }
+}
+
+/** A soft line through the points. */
+function smooth(points: Point[]): string {
+  const [x0, y0] = points[0]
+  const [x1, y1] = points.at(-1)!
+  let d = `M${n(x0)} ${n(y0)}`
+  if (points.length < 3) return `${d}L${n(x1 + 0.1)} ${n(y1)}`
+  for (let i = 1; i < points.length - 1; i++) {
+    const [x, y] = points[i]
+    const [a, b] = points[i + 1]
+    d += `Q${n(x)} ${n(y)} ${n((x + a) / 2)} ${n((y + b) / 2)}`
+  }
+  return `${d}L${n(x1)} ${n(y1)}`
+}
+
+/** Lengths of the dashes and gaps in turn. The round ends make each dash one width longer. */
+export function dashesOf({ line, size }: Stroke): number[] {
+  const u = Math.max(size, 4)
+  return line === 'dashed' ? [u * 3, u * 3] : line === 'dotted' ? [0.01, u * 2.4] : line === 'dashdot' ? [u * 3, u * 2.4, 0.01, u * 2.4] : []
+}
+
+/** An arrow's line. Its dashes are drawn one by one, so that the head stays whole. */
+function shaft(s: Stroke): string {
+  const [x0, y0] = s.points[0]
+  const [x1, y1] = s.points.at(-1)!
+  const dashes = dashesOf(s)
+  const long = Math.hypot(x1 - x0, y1 - y0)
+  if (!dashes.length || !long) return `M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}`
+  const at = (d: number) => `${n(x0 + ((x1 - x0) * d) / long)} ${n(y0 + ((y1 - y0) * d) / long)}`
+  let d = ''
+  for (let i = 0, from = 0; from < long; from += dashes[i++ % dashes.length]) {
+    if (i % 2 === 0) d += `M${at(from)}L${at(Math.min(long, from + Math.max(0.2, dashes[i % dashes.length])))}`
+  }
+  return d
 }
 
 /** The two ends of an arrow's head. */
@@ -94,10 +127,11 @@ export const HIGHLIGHT_OPACITY = 0.4
 
 /** SVG attributes for a stroke, shared by the app, the PDF and the standalone file. */
 export const lookOf = (s: Stroke) =>
-  s.tool === 'pen'
+  s.tool === 'pen' && !s.line
     ? { fill: s.color }
     : {
         fill: 'none', stroke: s.color, strokeWidth: widthOf(s), strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
+        ...(s.tool !== 'arrow' && dashesOf(s).length && { strokeDasharray: dashesOf(s).map(n).map((v) => v || 0.1).join(' ') }),
         ...(s.tool === 'highlighter' && { opacity: HIGHLIGHT_OPACITY }),
       }
 

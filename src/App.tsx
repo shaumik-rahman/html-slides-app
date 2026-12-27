@@ -6,6 +6,7 @@ import { canPick, type FileSpot, pickFile } from './deck/files'
 import { type Deck, loadDeck, type Problem } from './deck/load'
 import { clearDrafts, type Draft, dropDraft, listDrafts } from './deck/store'
 import { DeckScreen } from './DeckScreen'
+import logo from './assets/udvash.png'
 import { CopyButton, Dialog, isTyping } from './ui'
 import { useUpdate } from './update'
 
@@ -145,6 +146,7 @@ function Home({ onChoose, onPaste, onSample, onDraft }: {
   const update = useUpdate()
   return (
     <main className="home">
+      <img className="logo" src={logo} alt="Udvash" />
       <section className="home-open">
         <h1>Open a slide deck</h1>
         <p>Drop the HTML file from your AI anywhere on this page, or choose how to open it.</p>

@@ -1,5 +1,6 @@
 import type { AttachedFile } from '../deck/load'
 import bridge from './bridge.js?raw'
+import { pace } from './pace'
 
 /** Everything an add-on is started with. */
 export interface AddonSetup {
@@ -29,8 +30,21 @@ export async function pageFor({ kind, params, file }: AddonSetup): Promise<strin
   return undefined
 }
 
-const wrap = (page: string) =>
-  `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${bridge}</script>${page.replace(/^\s*<!doctype[^>]*>/i, '')}`
+/**
+ * On a 4K board Windows enlarges everything, and the slide is scaled as well. A
+ * page that trusts devicePixelRatio would then draw far more dots than the
+ * board has, on every frame. This is how many it needs, within reason.
+ */
+const SHARPEST = 1.5
+function sharpness(frame: HTMLIFrameElement): string {
+  const space = frame.closest<HTMLElement>('.slide-space')
+  if (!space) return ''
+  const wanted = (devicePixelRatio * space.getBoundingClientRect().width) / space.offsetWidth
+  return `Object.defineProperty(window, 'devicePixelRatio', { value: ${Math.max(1, Math.min(SHARPEST, devicePixelRatio, wanted)).toFixed(2)} });`
+}
+
+const wrap = (page: string, before: string) =>
+  `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${before}${bridge}</script>${page.replace(/^\s*<!doctype[^>]*>/i, '')}`
 
 /** The address of a PhET simulation, or undefined if it is anything else. */
 export function phetUrl(address: unknown): string | undefined {
@@ -50,6 +64,7 @@ const PING_MS = 2000
 export class AddonRunner {
   private waiting = new Map<number, (dataUrl?: string) => void>()
   private timer = 0
+  private unwatch: () => void
   private answered = performance.now()
   private isReady!: () => void
   readonly ready = new Promise<void>((done) => { this.isReady = done })
@@ -63,7 +78,8 @@ export class AddonRunner {
     window.addEventListener('message', this.receive)
     // Never add allow-same-origin: it would let the page reach the app and freeze it.
     frame.setAttribute('sandbox', 'allow-scripts')
-    frame.srcdoc = wrap(page)
+    frame.srcdoc = wrap(page, sharpness(frame))
+    this.unwatch = pace.watch(this.tellPace)
     if (on.stuck) this.timer = window.setInterval(this.check, PING_MS)
   }
 
@@ -75,6 +91,8 @@ export class AddonRunner {
     this.on.stuck!(performance.now() - this.answered > PING_MS * 3)
     this.send({ type: 'ping' })
   }
+
+  private tellPace = () => this.send({ type: 'pace', pace: pace.get() })
 
   private send(message: object, transfer: Transferable[] = []) {
     this.frame.contentWindow?.postMessage({ slides: 1, ...message }, '*', transfer)
@@ -88,6 +106,7 @@ export class AddonRunner {
       const { params, state, file, kind } = this.setup
       const model = kind === 'model3d' && file ? bytes(file.data) : undefined
       this.send({ type: 'init', params, state, files: model ? { model } : {} }, model ? [model] : [])
+      if (pace.get() !== 'run') this.tellPace()
       this.isReady()
     } else if (data.type === 'state') {
       const text = JSON.stringify(data.state)
@@ -109,6 +128,7 @@ export class AddonRunner {
 
   stop() {
     clearInterval(this.timer)
+    this.unwatch()
     window.removeEventListener('message', this.receive)
   }
 }

@@ -232,6 +232,19 @@ Build the host and `_template` first, then one add-on at a time. Then replace th
 - [x] A free-form deck keeps its look after tidying, and every piece can be moved.
 - [ ] The notes window works with the smart board as a second screen.
 
+### After the first smart board test
+
+- Simulations draw at the board's real sharpness, slow down while a writing tool is on, and wait while the pen is down.
+- A touch whose end is lost no longer stops the tools. After a real pen, touches are ignored for 3 seconds, not for the whole show.
+- A palm swipe erases, and its size can be measured for each board (eraser menu).
+- Geometry box: ruler, two set squares, protractor, compass and pencil. The pen follows their edges. 1 cm is 60 slide pixels on all of them.
+- Pressing the chosen pen, pencil or highlighter again opens thickness and line type.
+- The Udvash logo is at the top right of the app. In a show it hides when the slide has something in that corner.
+
+**Done when**
+- [ ] A lesson with a simulation runs on the board without lag or stopped tools.
+- [ ] The palm works on the board.
+
 ## Still to decide
 
 - **Smart board:** make and model, and whether its Chrome or Edge is up to date.
