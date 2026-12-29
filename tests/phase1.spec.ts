@@ -132,7 +132,7 @@ test('lecture fonts are the ones used, also in an exported file', async ({ page,
   await page.screenshot({ path: 'test-results/lecture-fonts.png' })
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'File', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Export to open without this app' }).click()
+  await page.getByRole('menuitem', { name: 'Export a copy to share' }).click()
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const html = readFileSync(await (await download).path(), 'utf8')
   expect(html).toMatch(/font-family:\s*["']?Kalpurush/)

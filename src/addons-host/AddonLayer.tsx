@@ -2,18 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { blocksOf, type Deck } from '../deck/load'
 import { ADDON_NAMES } from '../stage/stage'
 import { Icon } from '../ui'
-import { AddonRunner, type AddonSetup, canRun, pageFor, phetUrl } from './runner'
-
-export function setupOf(deck: Deck, block: HTMLElement): AddonSetup {
-  let params = {}
-  try {
-    params = JSON.parse(block.dataset.params ?? '{}') ?? {}
-  } catch { /* already reported when the deck was loaded */ }
-  return {
-    kind: block.dataset.addon ?? '', params,
-    state: deck.data.addons[block.id]?.state, file: deck.data.files[block.id],
-  }
-}
+import { pageFor } from './pages'
+import { AddonRunner, type AddonSetup, canRun, phetUrl, setupOf } from './runner'
 
 export function AddonFrame({ setup, onState }: { setup: AddonSetup; onState?: (state: unknown) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)

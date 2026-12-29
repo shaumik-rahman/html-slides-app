@@ -222,13 +222,14 @@ Build the host and `_template` first, then one add-on at a time. Then replace th
 ### Phase 7: Finish
 
 - Install as an app (PWA) and work fully offline.
-- **Export standalone HTML:** the deck with its ink and a tiny viewer, to open anywhere without this app.
+- **One file for everywhere:** every saved deck carries a player (`src/player.ts`) with its fonts and add-ons, so the same file opens in the app, in any browser and in an LMS frame. All of it is marked `data-player`, and the app drops it on opening. `node scripts/portable.mjs deck.html` adds it to a deck that a script wrote.
+- **Export a copy to share:** the same kind of file with only the chosen slides, without speaker notes, with or without the writing.
 - **Tidy a free-form deck:** measure each element of a deck that ignores the spec and convert it to positioned blocks.
 - Presenter view with notes and timer in a second window.
 
 **Done when**
 - [x] After one visit, the app opens, presents and runs add-ons with the internet off.
-- [x] An exported file opens by itself with steps, equations and writing.
+- [x] A saved or exported file opens by itself with steps, equations, writing and working simulations, also on a phone and in a frame of another site.
 - [x] A free-form deck keeps its look after tidying, and every piece can be moved.
 - [ ] The notes window works with the smart board as a second screen.
 

@@ -47,6 +47,7 @@ export const findBlock = (slide: Element, id: string) => blocksOf(slide).find((b
 
 /** AI chats often wrap the file in a code fence with a sentence around it. */
 export function unwrapReply(text: string): string {
+  if (/^\s*<(!doctype|html)/i.test(text)) return text // a whole file, which may hold code with ``` in it
   const fence = text.match(/```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```/)
   if (fence && /<\w/.test(fence[1])) return fence[1]
   const start = text.search(/<!doctype|<html|<head|<style|<main|<section/i)
@@ -64,6 +65,9 @@ export function loadDeck(text: string): { deck: Deck; notes: Problem[] } {
 
   // Parsing this way is inert: no script runs and nothing is fetched.
   const raw = new DOMParser().parseFromString(unwrapReply(text), 'text/html')
+
+  // What the app itself added when it saved the file.
+  raw.querySelectorAll('[data-player]').forEach((e) => e.remove())
 
   let saved: Partial<DeckData> = {}
   const dataTag = raw.querySelector('script#deck-data')

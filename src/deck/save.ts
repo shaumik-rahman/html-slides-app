@@ -1,8 +1,10 @@
+import { ownPage } from '../addons-host/pages'
 import type { Deck } from './load'
+import { makePortable, pagesIn } from './portable'
 
 const escapeText = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
-/** Write a deck as one HTML file. Loading the result gives the same deck again. */
+/** Write a deck as HTML, only for the app itself and for AI. Loading the result gives the same deck again. */
 export function deckToHtml(deck: Deck, withData = true): string {
   const shell = deck.shell.cloneNode(false) as HTMLElement
   shell.textContent = '\u0000'
@@ -20,3 +22,12 @@ export function deckToHtml(deck: Deck, withData = true): string {
     '</body>', '</html>', '',
   ].join('\n')
 }
+
+/** The file to save: the same deck, which also opens in any browser without this app. */
+export async function portableHtml(deck: Deck): Promise<string> {
+  const html = deckToHtml(deck)
+  const pages = await Promise.all(pagesIn(html).map(async (name) => [name, await ownPage(name)]))
+  return makePortable(html, await playerKit(), Object.fromEntries(pages))
+}
+
+export const playerKit = async () => (await import('../addons-host/built/kit.json')).default

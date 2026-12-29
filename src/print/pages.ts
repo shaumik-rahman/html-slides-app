@@ -1,5 +1,5 @@
-import { pictureOf } from '../addons-host/runner'
-import { setupOf } from '../addons-host/AddonLayer'
+import { pictureOf } from '../addons-host/pages'
+import { setupOf } from '../addons-host/runner'
 import { blocksOf, type Deck } from '../deck/load'
 import { fontsReady } from '../fonts'
 import { inkSvg } from '../ink/strokes'

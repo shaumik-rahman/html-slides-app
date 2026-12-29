@@ -6,7 +6,7 @@ import { checkDeck, fixRequest } from './deck/check'
 import { addBoard, addSlide, BOARDS, deleteSlide, duplicateSlide, insertBlocks, moveSlide, setData } from './deck/edit'
 import { readPicture, saveFile } from './deck/files'
 import { type Deck, type Problem } from './deck/load'
-import { deckToHtml } from './deck/save'
+import { deckToHtml, portableHtml } from './deck/save'
 import { dropDraft, putDraft } from './deck/store'
 import { needsTidy, tidyDeck } from './deck/tidy'
 import { makeBlock, makePicture, NEW_BLOCKS, type NewBlock } from './editor/blocks'
@@ -146,14 +146,16 @@ export function DeckScreen({ opened, onOpen, onPaste, onClose, onError }: Props)
   const save = (as = false) => attempt(async () => {
     editor.current?.finishText()
     const now = get()
-    const html = deckToHtml(now)
-    setSize(html.length)
-    const to = await saveFile(html, as ? { name: spot.name } : spot)
+    // Without the player the deck still opens in the app, so a missing file must not stop a save.
+    const html = await portableHtml(now).catch(() => undefined)
+    const plain = deckToHtml(now)
+    setSize(plain.length)
+    const to = await saveFile(html ?? plain, as ? { name: spot.name } : spot)
     if (!to) return
     clearTimeout(autosave.current)
     setSpot(to)
     setSaved(now)
-    tell(to.handle ? `Saved to ${to.name}` : `Downloaded as ${to.name}`)
+    tell(`${to.handle ? 'Saved to' : 'Downloaded as'} ${to.name}${html ? '' : '. It opens in this app only. Reload the app and save again to open it elsewhere.'}`)
   })
   const leave = async (then: () => void) => {
     editor.current?.finishText()
@@ -270,7 +272,7 @@ export function DeckScreen({ opened, onOpen, onPaste, onClose, onError }: Props)
           { name: 'Save as', act: () => save(true) },
           null,
           { name: 'Save as PDF', act: () => setDialog('pdf') },
-          { name: 'Export to open without this app', act: () => setDialog('single') },
+          { name: 'Export a copy to share', act: () => setDialog('single') },
           null,
           { name: 'Open another deck', act: () => leave(onOpen) },
           { name: 'Paste another deck', act: () => leave(onPaste) },
@@ -423,7 +425,7 @@ function ExportDialog({ deck, kind, onError, onClose }: { deck: Deck; kind: 'pdf
           : new Blob([await (await import('./print/standalone')).standaloneHtml(deck, options)], { type: 'text/html' })
         const link = document.createElement('a')
         link.href = URL.createObjectURL(file)
-        link.download = `${deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'slides'}${kind === 'pdf' ? '.pdf' : ' (to view).html'}`
+        link.download = `${deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'slides'}${kind === 'pdf' ? '.pdf' : ' (to share).html'}`
         link.click()
         setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
       }
@@ -434,12 +436,12 @@ function ExportDialog({ deck, kind, onError, onClose }: { deck: Deck; kind: 'pdf
     }
   }
   return (
-    <Dialog title={kind === 'pdf' ? 'Save as PDF' : 'Export to open without this app'} onClose={onClose}>
+    <Dialog title={kind === 'pdf' ? 'Save as PDF' : 'Export a copy to share'} onClose={onClose}>
       <p>{kind === 'pdf' && !prints
         ? 'You get a PDF file with one slide on each page.'
         : prints
         ? 'The browser\'s print window opens next. Choose "Save as PDF" there.'
-        : 'You get one HTML file that opens in any browser, for showing only. Simulations become pictures. Keep your own deck file for editing.'}</p>
+        : 'You get one HTML file for students or an LMS. It opens in any browser, with working simulations, and leaves out your speaker notes.'}</p>
       <label className="check"><input type="checkbox" checked={ink} onChange={(e) => setInk(e.target.checked)} /> Include my writing</label>
       <label className="check"><input type="checkbox" checked={boards} onChange={(e) => setBoards(e.target.checked)} /> Include board pages</label>
       <label>Slides

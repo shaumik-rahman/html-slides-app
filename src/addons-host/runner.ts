@@ -1,4 +1,4 @@
-import type { AttachedFile } from '../deck/load'
+import type { AttachedFile, Deck } from '../deck/load'
 import bridge from './bridge.js?raw'
 import { pace } from './pace'
 
@@ -10,6 +10,17 @@ export interface AddonSetup {
   file?: AttachedFile
 }
 
+export function setupOf(deck: Deck, block: HTMLElement): AddonSetup {
+  let params = {}
+  try {
+    params = JSON.parse(block.dataset.params ?? '{}') ?? {}
+  } catch { /* already reported when the deck was loaded */ }
+  return {
+    kind: block.dataset.addon ?? '', params,
+    state: deck.data.addons[block.id]?.state, file: deck.data.files[block.id],
+  }
+}
+
 // No add-on may contact another website, so nothing on a slide can leak out or need the internet.
 const POLICY = [
   "default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:", "style-src 'unsafe-inline'",
@@ -18,17 +29,6 @@ const POLICY = [
 
 export const canRun = ({ kind, params, file }: AddonSetup): boolean =>
   kind === 'calculator' || (kind === 'phet' ? !!phetUrl(params.url) : !!file || (kind === 'simulation' && params.src === 'gas-box'))
-
-/** The page to run, or undefined while something still has to be attached. */
-export async function pageFor({ kind, params, file }: AddonSetup): Promise<string | undefined> {
-  if (kind === 'calculator') return (await import('./built/calculator.html?raw')).default
-  if (kind === 'model3d') return file && (await import('./built/model3d.html?raw')).default
-  if (kind === 'simulation') {
-    if (file) return file.data
-    if (params.src === 'gas-box') return (await import('./built/gas-box.html?raw')).default
-  }
-  return undefined
-}
 
 /**
  * On a 4K board Windows enlarges everything, and the slide is scaled as well. A
@@ -130,29 +130,5 @@ export class AddonRunner {
     clearInterval(this.timer)
     this.unwatch()
     window.removeEventListener('message', this.receive)
-  }
-}
-
-const SETTLE_MS = 700
-const GIVE_UP_MS = 4000
-
-/** A picture of an add-on as it would look on its slide, for the PDF. */
-export async function pictureOf(setup: AddonSetup, width: number, height: number): Promise<string | undefined> {
-  const page = await pageFor(setup)
-  if (!page) return undefined
-  const frame = document.createElement('iframe')
-  // Behind the app but inside the window: browsers slow down frames that are out of sight.
-  frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:-1;border:0;pointer-events:none`
-  const runner = new AddonRunner(frame, page, setup)
-  document.body.append(frame)
-  const wait = (ms: number) => new Promise<undefined>((done) => setTimeout(done, ms))
-  try {
-    return await Promise.race([
-      runner.ready.then(() => wait(SETTLE_MS)).then(() => runner.snapshot()),
-      wait(setup.kind === 'model3d' ? GIVE_UP_MS * 3 : GIVE_UP_MS),
-    ])
-  } finally {
-    runner.stop()
-    frame.remove()
   }
 }

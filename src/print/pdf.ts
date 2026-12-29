@@ -1,8 +1,9 @@
 import type { Deck } from '../deck/load'
+import { fontCss } from '../deck/portable'
+import { playerKit } from '../deck/save'
 import { mathText, SLIDE_H, SLIDE_W } from '../stage/stage'
 import { baseText, guardText } from '../stage/styles'
 import { drawPages, type PageOptions } from './pages'
-import { fontCss } from './standalone'
 
 const SCALE = 1.5
 const [WIDTH, HEIGHT] = [SLIDE_W * SCALE, SLIDE_H * SCALE]
@@ -99,8 +100,8 @@ export async function pdfFile(deck: Deck, options: PageOptions): Promise<Blob> {
   try {
     const pages = await drawPages(root, deck, { ...options, onProgress: undefined })
     pages.forEach((p) => p.removeAttribute('data-app-off'))
-    const words = pages.map((p) => p.textContent).join('') + (pages.some((p) => p.querySelector('.katex')) ? '\u0001' : '')
-    const fonts = await fontCss(deck.css + pages.map((p) => p.outerHTML).join('').replace(/data:[^"')]+/g, ''), words)
+    const { fonts: files } = await playerKit()
+    const fonts = fontCss(`<style>${deck.css}</style>${pages.map((p) => p.outerHTML).join('')}`, files.filter((f) => !f.local))
     const css = [fonts, baseText, mathText, deck.css, guardText].join('\n')
     const g = canvasOf(WIDTH, HEIGHT)
     g.imageSmoothingQuality = 'high'
