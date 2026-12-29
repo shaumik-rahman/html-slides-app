@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AddonFrame, AddonHands, AddonLayer } from '../addons-host/AddonLayer'
 import { addBoard, BOARDS, setData } from '../deck/edit'
 import logo from '../assets/udvash.png'
@@ -148,6 +148,12 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
     setInkHidden(false)
     history.push(setData(history.get(), 'ink', slides[index].id, list.length ? list : undefined), index)
   }
+  const drawNow = useRef(draw)
+  drawNow.current = draw
+  const strokesNow = useRef(strokes)
+  strokesNow.current = strokes
+  // Never a new function, so that writing on the slide does not draw the geometry box again.
+  const drawShape = useCallback((s: Stroke) => drawNow.current([...strokesNow.current, s]), [])
   const board = (look: keyof typeof BOARDS) => {
     history.push(addBoard(history.get(), index, look), index)
     setAt({ index: index + 1, revealed: 0 })
@@ -295,7 +301,7 @@ export function Present({ history, start, notes, shift, onShift, onAddonState, o
         {geometry.length > 0 && (
           <Geometry
             tools={geometry} writing={!['pointer', 'eraser', 'laser'].includes(mode)} look={look}
-            onChange={setGeometry} onDraw={(s) => draw([...strokes, s])}
+            onChange={setGeometry} onDraw={drawShape}
           />
         )}
         {mode !== 'pointer' && <AddonHands deck={deck} index={index} onUse={tap(() => setMode('pointer'))} />}

@@ -37,7 +37,7 @@ input:not([type=checkbox], [type=color], [type=range]), select { width: 100%; he
 .ink-pad[data-mode=pointer] { pointer-events: none; }
 .ink-pad[data-mode=eraser] { cursor: none; }
 .ink-pad[data-mode=laser] { cursor: none; }
-.ink-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ink-pad canvas, .geometry canvas { position: absolute; pointer-events: none; }
 .addon { position: absolute; overflow: hidden; }
 .addon iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
 .addon .credit { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 12px; background: #fff; color: #333; font-size: 18px; }
@@ -281,13 +281,18 @@ dialog ul { margin: 0; padding-left: 20px; }
   .print-page:last-child { break-after: auto; }
 }
 
-.geometry { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; user-select: none; -webkit-user-select: none; }
+/* Each tool is a layer of its own: moving or turning it moves a finished picture and draws nothing. */
+.geo { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.geo > svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.geo > .geo-label { position: absolute; left: -100px; top: -24px; width: 200px; line-height: 48px; text-align: center; white-space: nowrap; will-change: transform; }
+.geometry { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .geometry text { font: 600 20px "Inter", sans-serif; text-anchor: middle; dominant-baseline: central; fill: #17231f; }
 .geo-body { fill: #fff3cdc7; stroke: #8a6a1f; stroke-width: 2; }
 .geo-grip { fill: transparent; pointer-events: all; touch-action: none; cursor: move; }
 .geo-marks path { fill: none; stroke: #17231f; stroke-width: 1.6; }
 .geometry .quiet-mark { font-size: 16px; font-weight: 400; fill: #7a4b00; }
-.geometry .geo-label { font-size: 30px; font-weight: 700; paint-order: stroke; stroke: #fff3cd; stroke-width: 8; stroke-linejoin: round; }
+.geometry .geo-label { font-family: "Inter", sans-serif; font-size: 30px; font-weight: 700; color: #17231f; }
+.geo-label i { font-style: normal; padding: 2px 8px; border-radius: 8px; background: #fff3cd; }
 .geo-handle { pointer-events: all; touch-action: none; cursor: pointer; }
 .geo-handle circle { fill: #17231f; stroke: #fff; stroke-width: 2; }
 .geo-handle .icon { width: 34px; height: 34px; color: #f2b84b; }
