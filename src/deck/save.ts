@@ -24,8 +24,7 @@ export function deckToHtml(deck: Deck, withData = true): string {
 }
 
 /** The file to save: the same deck, which also opens in any browser without this app. */
-export async function portableHtml(deck: Deck): Promise<string> {
-  const html = deckToHtml(deck)
+export async function portableHtml(deck: Deck, html = deckToHtml(deck)): Promise<string> {
   const pages = await Promise.all(pagesIn(html).map(async (name) => [name, await ownPage(name)]))
   return makePortable(html, await playerKit(), Object.fromEntries(pages))
 }

@@ -147,8 +147,8 @@ export function DeckScreen({ opened, onOpen, onPaste, onClose, onError }: Props)
     editor.current?.finishText()
     const now = get()
     // Without the player the deck still opens in the app, so a missing file must not stop a save.
-    const html = await portableHtml(now).catch(() => undefined)
     const plain = deckToHtml(now)
+    const html = await portableHtml(now, plain).catch(() => undefined)
     setSize(plain.length)
     const to = await saveFile(html ?? plain, as ? { name: spot.name } : spot)
     if (!to) return

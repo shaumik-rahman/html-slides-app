@@ -32,15 +32,17 @@ function pickFonts(html: string, fonts: FontFile[]): FontFile[] {
   const math = look.includes('data-math=')
   const families = new Set<string>()
   // In a list of fonts the browser takes the first with the letter, so one Bangla font for each list is enough.
-  for (const part of look.split(/[;{}<>]/)) {
-    const named = fonts.map((f) => f.family).filter((f) => part.includes(f)).sort((a, b) => part.indexOf(a) - part.indexOf(b))
+  const known = [...new Set(fonts.map((f) => f.family))]
+  for (const part of new Set(look.split(/[;{}<>]/).filter((p) => p.includes('font')))) {
+    const named = known.filter((f) => part.includes(f)).sort((a, b) => part.indexOf(a) - part.indexOf(b))
     const bangla = named.find((f) => BANGLA_FONTS.includes(f))
     named.filter((f) => f === bangla || !BANGLA_FONTS.includes(f)).forEach((f) => families.add(f))
   }
   if (!/\.deck\s*{[^}]*font/.test(look)) ['Inter', 'Noto Sans Bengali'].forEach((f) => families.add(f))
   if (math) families.add('Noto Serif Bengali')
 
-  const letters = new Set([...look].map((c) => c.codePointAt(0)!))
+  const letters = new Set<number>()
+  for (const c of new Set(look)) letters.add(c.codePointAt(0)!)
   for (const [, hex, number] of look.matchAll(/&#(?:x([\da-f]+)|(\d+));/gi)) letters.add(hex ? parseInt(hex, 16) : Number(number))
   if (/&(?!amp|lt|gt|nbsp)[a-z]+;/i.test(look)) letters.add(0x3b8) // a letter written by name, perhaps &theta;
   const covers = (range: string) => !range || range.split(',').some((r) => {
@@ -82,7 +84,7 @@ export const pagesIn = (html: string) =>
 export function makePortable(file: string, kit: PlayerKit, pages: Record<string, string>): string {
   const html = withoutPlayer(file)
   const head = html.search(/<\/head>/i)
-  const end = html.toLowerCase().lastIndexOf('</body>')
+  const end = Math.max(html.lastIndexOf('</body>'), html.lastIndexOf('</BODY>'))
   if (head < 0 || end < head) throw new Error('This is not a whole deck file: it has no head or body.')
   const before = `<meta name="viewport" content="width=device-width, initial-scale=1">\n`
   return [
