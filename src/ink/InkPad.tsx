@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { SLIDE_H, SLIDE_W } from '../stage/styles'
 import { InkLayer } from './InkLayer'
-import { cut, dashesOf, HIGHLIGHT_OPACITY, type LineType, pathOf, type Point, type Stroke, type Tool, touches, widthOf } from './strokes'
+import { type Area, areaOf, drawStroke, join, liveCanvas } from './live'
+import { cut, type LineType, type Point, type Stroke, type Tool, touches, widthOf } from './strokes'
 
 export type Mode = 'pointer' | 'eraser' | 'laser' | 'pencil' | Exclude<Tool, 'path'>
 /** `whole` rubs out a complete stroke at a touch; otherwise only what is under the eraser goes. */
@@ -29,8 +30,6 @@ interface Props {
 
 const TRAIL_MS = 450
 const PEN_ERASER_BUTTON = 32
-/** The line being drawn is shown at this width at most. More would hold up a 4K board. */
-const CANVAS_MAX = 1920
 /** For this long after a pen was near, a touch is taken for the hand that holds it. */
 const PEN_NEAR_MS = 3000
 /** A palm often starts as a small touch and grows. */
@@ -41,6 +40,8 @@ const PALM_REST = 40
 const PALM_POINTS = 3
 const PALM_SPREAD = 280
 const PALM_RADIUS = [45, 150]
+
+const around = ([x, y]: Point, r: number): Area => [x - r, y - r, x + r, y + r]
 
 interface Rub { left: Stroke[]; last: Point }
 
@@ -56,7 +57,7 @@ export function InkPad(props: Props) {
 
   useEffect(() => {
     const el = pad.current!
-    const ctx = canvas.current!.getContext('2d')!
+    const live = liveCanvas(canvas.current!)
     let active: { id: number; type: string; at: number; stroke?: Stroke; guide?: Guide; rub?: Rub; last: Point } | undefined
     /** A hand on the board. `rests` means that it only lies there while the pen writes. */
     let palm: { ids: Set<number>; from: Point; radius: number; rests: boolean; rub?: Rub } | undefined
@@ -91,44 +92,28 @@ export function InkPad(props: Props) {
       const ring = palm?.rub ? { p: palm.rub.last, r: palm.radius } : active ? active.rub && { p: active.last, r: radius } : hover && { p: hover, r: radius }
       const now = performance.now()
       trail = trail.filter((t) => now - t.at < TRAIL_MS)
-      // Even an empty canvas costs time when it lies over a moving simulation.
-      ctx.canvas.hidden = !s && !ring && !trail.length
-      if (ctx.canvas.hidden) return
-      const wide = Math.min(CANVAS_MAX, Math.round(el.getBoundingClientRect().width * devicePixelRatio))
-      const high = Math.round((wide * SLIDE_H) / SLIDE_W)
-      if (ctx.canvas.width !== wide || ctx.canvas.height !== high) Object.assign(ctx.canvas, { width: wide, height: high })
-      ctx.setTransform(wide / SLIDE_W, 0, 0, wide / SLIDE_W, 0, 0)
-      ctx.clearRect(0, 0, SLIDE_W, SLIDE_H)
-      if (s) {
-        const path = new Path2D(pathOf(s, false))
-        ctx.globalAlpha = s.tool === 'highlighter' ? HIGHLIGHT_OPACITY : 1
-        if (s.tool === 'pen' && !s.line) {
-          ctx.fillStyle = s.color
-          ctx.fill(path)
-        } else {
-          Object.assign(ctx, { strokeStyle: s.color, lineWidth: widthOf(s), lineCap: 'round', lineJoin: 'round' })
-          ctx.setLineDash(s.tool === 'arrow' ? [] : dashesOf(s))
-          ctx.stroke(path)
-          ctx.setLineDash([])
+      let area = s && areaOf(s)
+      if (ring) area = join(area, around(ring.p, ring.r + 4))
+      for (const { p } of trail) area = join(area, around(p, 20))
+      live.show(el, area, (ctx) => {
+        if (s) drawStroke(ctx, s)
+        if (ring) {
+          ctx.beginPath()
+          ctx.arc(ring.p[0], ring.p[1], ring.r, 0, 7)
+          // Dark and light together show on any slide.
+          for (const [strokeStyle, lineWidth] of [['#000a', 6], ['#fff', 2.5]]) {
+            Object.assign(ctx, { strokeStyle, lineWidth })
+            ctx.stroke()
+          }
         }
-        ctx.globalAlpha = 1
-      }
-      if (ring) {
-        ctx.beginPath()
-        ctx.arc(ring.p[0], ring.p[1], ring.r, 0, 7)
-        // Dark and light together show on any slide.
-        for (const [strokeStyle, lineWidth] of [['#000a', 6], ['#fff', 2.5]]) {
-          Object.assign(ctx, { strokeStyle, lineWidth })
+        trail.forEach(({ at, p }, i) => {
+          const fresh = 1 - (now - at) / TRAIL_MS
+          ctx.beginPath()
+          ctx.moveTo(...((trail[i - 1]?.p ?? p).slice(0, 2) as [number, number]))
+          ctx.lineTo(p[0], p[1])
+          Object.assign(ctx, { strokeStyle: `rgb(255 40 40 / ${fresh})`, lineWidth: 4 + 14 * fresh, lineCap: 'round' })
           ctx.stroke()
-        }
-      }
-      trail.forEach(({ at, p }, i) => {
-        const fresh = 1 - (now - at) / TRAIL_MS
-        ctx.beginPath()
-        ctx.moveTo(...((trail[i - 1]?.p ?? p).slice(0, 2) as [number, number]))
-        ctx.lineTo(p[0], p[1])
-        Object.assign(ctx, { strokeStyle: `rgb(255 40 40 / ${fresh})`, lineWidth: 4 + 14 * fresh, lineCap: 'round' })
-        ctx.stroke()
+        })
       })
       if (trail.length) redraw()
     }

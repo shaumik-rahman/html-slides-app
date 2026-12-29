@@ -229,3 +229,29 @@ test('the logo is in the corner of the app, but not over what a slide has there'
   await page.keyboard.press('Escape')
   await page.screenshot({ path: 'test-results/logo-editor.png' })
 })
+
+test('moving and turning a geometry tool does not draw it again', async ({ page }) => {
+  await present(page)
+  await tool(page, 'Geometry box').click()
+  await tool(page, 'Protractor').click()
+  await page.evaluate(() => {
+    const changes: string[] = (window as any).changes = []
+    new MutationObserver((all) => all.forEach((m) => changes.push(m.attributeName ?? m.type)))
+      .observe(document.querySelector('.present')!, { attributes: true, childList: true, subtree: true })
+  })
+  await page.mouse.move(900, 700)
+  await page.mouse.down()
+  await page.mouse.move(1000, 640, { steps: 12 })
+  await page.waitForTimeout(100)
+  // Only the place on the screen changes until it is let go.
+  const changes: string[] = await page.evaluate(() => (window as any).changes)
+  expect(new Set(changes)).toEqual(new Set(['style']))
+  expect(changes.length).toBeLessThan(50)
+  await page.mouse.up()
+  // The pen follows the edge at its new place: the flat side is now at 760 - 60.
+  await tool(page, 'Pen').click()
+  await drag(page, [800, 712], [1200, 706])
+  const line = (await paths(page).first().boundingBox())!
+  expect(line.y + line.height / 2).toBeCloseTo(704, 0)
+  expect(line.height).toBeLessThan(10)
+})

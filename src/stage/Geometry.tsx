@@ -1,7 +1,8 @@
-import { type PointerEvent, type ReactNode, useRef, useState } from 'react'
+import { memo, type PointerEvent, type ReactNode, type RefObject, useRef, useState } from 'react'
 import { turn } from '../editor/geometry'
 import type { Guide, Look } from '../ink/InkPad'
-import { lookOf, pathOf, type Point, type Stroke } from '../ink/strokes'
+import { areaOf, drawStroke, liveCanvas } from '../ink/live'
+import type { Point, Stroke } from '../ink/strokes'
 import { Icon, type IconName } from '../ui'
 import { SLIDE_H, SLIDE_W } from './styles'
 
@@ -101,53 +102,128 @@ interface Props {
 }
 
 /** The geometry box: tools that lie on the slide, can be moved, turned and sized, and guide the pen. */
-export function Geometry({ tools, writing, look, onChange, onDraw }: Props) {
-  const svg = useRef<SVGSVGElement>(null)
-  const grab = useRef<{ id: number; move: (p: XY) => void; done?: () => void }>(undefined)
-  const [drawn, setDrawn] = useState<Stroke>()
-
-  const at = (e: PointerEvent): XY => {
-    const box = svg.current!.getBoundingClientRect()
-    return [((e.clientX - box.left) / box.width) * SLIDE_W, ((e.clientY - box.top) / box.height) * SLIDE_H]
+export const Geometry = memo(({ tools, writing, look, onChange, onDraw }: Props) => {
+  const space = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const live = useRef<ReturnType<typeof liveCanvas>>(undefined)
+  const preview = (s?: Stroke) => {
+    live.current ??= liveCanvas(canvas.current!)
+    live.current.show(space.current!, s && areaOf(s), (ctx) => drawStroke(ctx, s!))
   }
-  /** What makes a part of a tool react to dragging. */
+  return (
+    <div className="geometry" ref={space}>
+      <canvas ref={canvas} hidden />
+      {tools.map((g) => (
+        <Tool
+          key={g.kind} g={g} writing={writing} look={look} space={space} preview={preview} onDraw={onDraw}
+          onChange={(next) => onChange(tools.flatMap((t) => (t !== g ? [t] : next ? [next] : [])))}
+        />
+      ))}
+    </div>
+  )
+})
+
+const clamp = (v: number, least: number, most: number) => Math.max(least, Math.min(most, v))
+const degrees = (g: Geo, [x, y]: XY) => (Math.atan2(y - g.y, x - g.x) * 180) / Math.PI
+const placeOf = (g: Geo) => `translate(${g.x}px, ${g.y}px) rotate(${g.angle}deg)`
+/** Tools turn clockwise on screen, but angles in class count the other way. */
+const labelOf = (g: Geo) => (g.kind === 'compass' ? `${(g.size / CM).toFixed(1)} cm` : `${Math.round((((360 - g.angle) % 360) + 360) % 360)}°`)
+const labelAt = (g: Geo): XY => {
+  if (g.kind === 'ruler') return [g.size / 2, 86]
+  if (g.kind === 'protractor') return [0, -72]
+  return g.kind === 'compass' ? [g.size / 2, 34] : [g.size * 0.3, -84]
+}
+const labelPlace = (g: Geo) => {
+  const [x, y] = labelAt(g)
+  return `translate(${x}px, ${y}px) rotate(${-g.angle}deg)`
+}
+
+interface ToolProps {
+  g: Geo
+  writing: boolean
+  look: Look
+  space: RefObject<HTMLDivElement | null>
+  preview: (s?: Stroke) => void
+  onDraw: (stroke: Stroke) => void
+  /** Without a tool, it was closed. */
+  onChange: (g?: Geo) => void
+}
+
+function Tool({ g, writing, look, space, preview, onDraw, onChange }: ToolProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const label = useRef<HTMLElement>(null)
+  /** Only a new size needs new marks. Place and angle go straight to the screen, and to the app at the end. */
+  const [size, setSize] = useState(g.size)
+  const now = useRef(g)
+  const grab = useRef<{ id: number; to: (p: XY) => void; done?: () => void; last?: XY; frame: number; space: DOMRect }>(undefined)
+  const place = (change: Partial<Geo>) => {
+    const next = (now.current = { ...now.current, ...change })
+    box.current!.style.transform = placeOf(next)
+    label.current!.style.transform = labelPlace(next)
+    const text = label.current!.firstElementChild!
+    if (text.textContent !== labelOf(next)) text.textContent = labelOf(next)
+  }
+
+  const finish = (e: PointerEvent) => {
+    const at = grab.current
+    if (at?.id !== e.pointerId) return
+    grab.current = undefined
+    if (at.frame) {
+      cancelAnimationFrame(at.frame)
+      at.to(at.last!)
+    }
+    if (now.current !== g) onChange(now.current)
+    at.done?.()
+  }
+  /** What makes a part of the tool react to dragging. */
   const drag = (start: (p: XY) => { move: (p: XY) => void; done?: () => void }) => ({
     onPointerDown: (e: PointerEvent) => {
       if (e.button || (grab.current && !e.isPrimary)) return
       e.currentTarget.setPointerCapture(e.pointerId)
-      grab.current = { id: e.pointerId, ...start(at(e)) }
+      const rect = space.current!.getBoundingClientRect()
+      now.current = g
+      const { move, done } = start(pointIn(rect, e))
+      grab.current = { id: e.pointerId, to: move, done, frame: 0, space: rect }
     },
-    onPointerMove: (e: PointerEvent) => { if (grab.current?.id === e.pointerId) grab.current.move(at(e)) },
-    onLostPointerCapture: (e: PointerEvent) => {
-      if (grab.current?.id !== e.pointerId) return
-      const { done } = grab.current
-      grab.current = undefined
-      done?.()
+    onPointerMove: (e: PointerEvent) => {
+      const at = grab.current
+      if (at?.id !== e.pointerId) return
+      at.last = pointIn(at.space, e)
+      // Boards report more points than the screen can show.
+      at.frame ||= requestAnimationFrame(() => {
+        at.frame = 0
+        at.to(at.last!)
+      })
     },
+    onPointerUp: finish,
+    // Also comes when the browser takes the pointer away.
+    onLostPointerCapture: finish,
   })
-  const set = (g: Geo, change: Partial<Geo>) => onChange(tools.map((t) => (t.kind === g.kind ? { ...t, ...change } : t)))
-  const clamp = (v: number, least: number, most: number) => Math.max(least, Math.min(most, v))
-  const degrees = (g: Geo, [x, y]: XY) => (Math.atan2(y - g.y, x - g.x) * 180) / Math.PI
-
-  const moving = (g: Geo) => drag(([x, y]) => ({
-    move: ([a, b]) => set(g, { x: clamp(g.x + a - x, 0, SLIDE_W), y: clamp(g.y + b - y, 0, SLIDE_H) }),
+  const moving = drag(([x, y]) => ({
+    move: ([a, b]) => place({ x: clamp(g.x + a - x, 0, SLIDE_W), y: clamp(g.y + b - y, 0, SLIDE_H) }),
   }))
-  const turning = (g: Geo) => drag((p) => ({
+  const turning = drag((p) => ({
     move: (q) => {
       const raw = g.angle + degrees(g, q) - degrees(g, p)
       const step = Math.round(raw / 15) * 15
-      set(g, { angle: (((Math.abs(raw - step) < 2 ? step : Math.round(raw)) % 360) + 360) % 360 })
+      place({ angle: (((Math.abs(raw - step) < 2 ? step : Math.round(raw)) % 360) + 360) % 360 })
     },
   }))
-  const sizing = (g: Geo) => drag((p) => {
+  const sizing = drag((p) => {
     const away = ([x, y]: XY) => Math.hypot(x - g.x, y - g.y)
     // A handle that sits part of the way out moves less than the end of the tool.
     const rate = g.kind === 'ruler' || g.kind === 'compass' ? 1 : g.size / away(p)
     const [least, most] = LIMITS[g.kind]
     const step = g.kind === 'compass' ? 0.1 : 0.5
-    return { move: (q) => set(g, { size: clamp(Math.round((g.size + (away(q) - away(p)) * rate) / CM / step) * step, least, most) * CM }) }
+    return {
+      move: (q) => {
+        const next = clamp(Math.round((g.size + (away(q) - away(p)) * rate) / CM / step) * step, least, most) * CM
+        place({ size: next })
+        setSize(next)
+      },
+    }
   })
-  const drawing = (g: Geo) => drag((p) => {
+  const drawing = drag((p) => {
     let last = degrees(g, p)
     let by = 0
     const make = (): Stroke => {
@@ -156,88 +232,92 @@ export function Geometry({ tools, writing, look, onChange, onDraw }: Props) {
     }
     return {
       move: (q) => {
-        const now = degrees(g, q)
-        by = clamp(by + ((((now - last) % 360) + 540) % 360) - 180, -360, 360)
-        last = now
-        setDrawn(make())
-        set(g, { angle: g.angle + by })
+        const next = degrees(g, q)
+        by = clamp(by + ((((next - last) % 360) + 540) % 360) - 180, -360, 360)
+        last = next
+        preview(make())
+        place({ angle: g.angle + by })
       },
       done: () => {
-        setDrawn(undefined)
+        preview()
         if (Math.abs(by) > 0.5) onDraw(make())
       },
     }
   })
 
-  const handle = (name: string, icon: IconName, [x, y]: XY, does: object, angle = 0) => (
-    <g className="geo-handle" role="button" aria-label={name} transform={`translate(${x} ${y}) rotate(${-angle})`} {...does}>
-      <title>{name}</title>
+  const name = GEO_NAMES[g.kind].toLowerCase()
+  // Pictures stand upright again when the tool is let go. A turned cross would look like a plus.
+  const handle = (what: string, icon: IconName, [x, y]: XY, does: object, angle = g.angle) => (
+    <g className="geo-handle" role="button" aria-label={what} transform={`translate(${x} ${y}) rotate(${-angle})`} {...does}>
+      <title>{what}</title>
       <circle r="27" />
       <svg x="-17" y="-17" width="34" height="34"><Icon name={icon} /></svg>
     </g>
   )
-  const closing = (g: Geo) => ({ onClick: () => onChange(tools.filter((t) => t !== g)) })
-
-  const draw = (g: Geo) => {
-    const name = GEO_NAMES[g.kind].toLowerCase()
-    const close = (p: XY) => handle(`Close ${name}`, 'close', p, closing(g), g.angle)
-    const rotate = (p: XY) => handle(`Turn ${name}`, 'restart', p, turning(g), g.angle)
-    const resize = (p: XY) => handle(`Resize ${name}`, 'resize', p, sizing(g))
-    // Tools turn clockwise on screen, but angles in class count the other way.
-    const label = ([x, y]: XY, text = `${Math.round((360 - g.angle) % 360)}°`) => (
-      <text className="geo-label" transform={`translate(${x} ${y}) rotate(${-g.angle})`}>{text}</text>
-    )
-    if (g.kind === 'compass') return <Compass g={g} name={name} color={look.color} moving={moving(g)} drawing={drawing(g)} rotate={rotate} resize={resize} close={close} label={label} handle={handle} />
-    let body: string
-    let grip: string
-    let marks: ReactNode
-    let parts: ReactNode
-    if (g.kind === 'protractor') {
-      const r = g.size
-      const [inner, half] = [r - EDGE_IN, Math.sqrt((r - EDGE_IN) ** 2 - EDGE_IN ** 2)]
-      body = `M${-r} 0A${r} ${r} 0 0 1 ${r} 0Z`
-      grip = `M${-half} ${-EDGE_IN}A${inner} ${inner} 0 0 1 ${half} ${-EDGE_IN}Z`
-      marks = <DegreeMarks r={r} />
-      const spot = (a: number): XY => { const [x, y] = turn(r * 0.6, 0, -a); return [x, y] }
-      parts = <>{rotate(spot(28))}{resize(spot(90))}{close(spot(152))}{label([0, -72])}</>
-    } else {
-      const corners = cornersOf(g)
-      body = `M${corners.map((c) => c.join(' ')).join('L')}Z`
-      if (g.kind === 'ruler') {
-        const w = g.size
-        grip = `M${-RULER_PAD} ${EDGE_IN}H${w + RULER_PAD}V${RULER_H - EDGE_IN}H${-RULER_PAD}Z`
-        marks = <CmMarks length={w} />
-        parts = <>{close([22, 84])}{label([w / 2, 86])}{resize([w - 90, 84])}{rotate([w - 22, 84])}</>
-      } else {
-        const [a, b] = legsOf(g)
-        // Draw the triangle in towards the middle of its inner circle.
-        const r = (a + b - Math.hypot(a, b)) / 2
-        const pull = (r - EDGE_IN) / r
-        grip = `M${corners.map(([x, y]) => `${r + (x - r) * pull} ${-r + (y + r) * pull}`).join('L')}Z`
-        marks = <><CmMarks length={a} up /><CmMarks length={b} up side /></>
-        parts = <>{close([88, -84])}{label([a * 0.3, -84])}{rotate([a * 0.46, -84])}{resize([88, -84 - Math.max(66, b * 0.18)])}</>
-      }
-    }
-    return (
-      <>
-        <path className="geo-body" d={body} />
-        <path className="geo-grip" d={writing ? grip : body} aria-label={`Move ${name}`} {...moving(g)} />
-        {marks}
-        {parts}
-      </>
-    )
+  const parts: Parts = {
+    close: (p) => handle(`Close ${name}`, 'close', p, { onClick: () => onChange() }),
+    rotate: (p) => handle(`Turn ${name}`, 'restart', p, turning),
+    resize: (p) => handle(`Resize ${name}`, 'resize', p, sizing, 0),
+    pencil: (p) => handle('Draw with compass', 'pen', p, drawing),
   }
-
   return (
-    <svg className="geometry" viewBox={`0 0 ${SLIDE_W} ${SLIDE_H}`} ref={svg}>
-      {drawn && <path d={pathOf(drawn)} {...lookOf(drawn)} />}
-      {tools.map((g) => <g key={g.kind} data-geo={g.kind} transform={`translate(${g.x} ${g.y}) rotate(${g.angle})`}>{draw(g)}</g>)}
-    </svg>
+    <div className="geo" data-geo={g.kind} ref={box} style={{ transform: placeOf(g) }}>
+      <svg>{shapeOf({ ...g, size }, name, writing, look.color, moving, parts)}</svg>
+      <b className="geo-label" ref={label} style={{ transform: labelPlace({ ...g, size }) }}><i>{labelOf({ ...g, size })}</i></b>
+    </div>
+  )
+}
+
+const pointIn = (space: DOMRect, e: PointerEvent): XY =>
+  [((e.clientX - space.left) / space.width) * SLIDE_W, ((e.clientY - space.top) / space.height) * SLIDE_H]
+
+type Parts = Record<'close' | 'rotate' | 'resize' | 'pencil', (p: XY) => ReactNode>
+
+/** The picture of a tool, before it is moved and turned. */
+function shapeOf(g: Geo, name: string, writing: boolean, color: string, moving: object, { close, rotate, resize, pencil }: Parts): ReactNode {
+  if (g.kind === 'compass') return compass(g.size, name, color, moving, { close, rotate, resize, pencil })
+  let body: string
+  let grip: string
+  let marks: ReactNode
+  let handles: ReactNode
+  if (g.kind === 'protractor') {
+    const r = g.size
+    const [inner, half] = [r - EDGE_IN, Math.sqrt((r - EDGE_IN) ** 2 - EDGE_IN ** 2)]
+    body = `M${-r} 0A${r} ${r} 0 0 1 ${r} 0Z`
+    grip = `M${-half} ${-EDGE_IN}A${inner} ${inner} 0 0 1 ${half} ${-EDGE_IN}Z`
+    marks = <DegreeMarks r={r} />
+    const spot = (a: number) => turn(r * 0.6, 0, -a)
+    handles = <>{rotate(spot(28))}{resize(spot(90))}{close(spot(152))}</>
+  } else {
+    const corners = cornersOf(g)
+    body = `M${corners.map((c) => c.join(' ')).join('L')}Z`
+    if (g.kind === 'ruler') {
+      const w = g.size
+      grip = `M${-RULER_PAD} ${EDGE_IN}H${w + RULER_PAD}V${RULER_H - EDGE_IN}H${-RULER_PAD}Z`
+      marks = <CmMarks length={w} />
+      handles = <>{close([22, 84])}{resize([w - 90, 84])}{rotate([w - 22, 84])}</>
+    } else {
+      const [a, b] = legsOf(g)
+      // Draw the triangle in towards the middle of its inner circle.
+      const r = (a + b - Math.hypot(a, b)) / 2
+      const pull = (r - EDGE_IN) / r
+      grip = `M${corners.map(([x, y]) => `${r + (x - r) * pull} ${-r + (y + r) * pull}`).join('L')}Z`
+      marks = <><CmMarks length={a} up /><CmMarks length={b} up side /></>
+      handles = <>{close([88, -84])}{rotate([a * 0.46, -84])}{resize([88, -84 - Math.max(66, b * 0.18)])}</>
+    }
+  }
+  return (
+    <>
+      <path className="geo-body" d={body} />
+      <path className="geo-grip" d={writing ? grip : body} aria-label={`Move ${name}`} {...moving} />
+      {marks}
+      {handles}
+    </>
   )
 }
 
 /** Millimetre marks from 0. `side` runs them up the left edge, `up` draws them above the line. */
-function CmMarks({ length, up, side }: { length: number; up?: boolean; side?: boolean }) {
+const CmMarks = memo(({ length, up, side }: { length: number; up?: boolean; side?: boolean }) => {
   const count = Math.floor(length / (CM / 10) + 0.001)
   let d = ''
   const numbers: ReactNode[] = []
@@ -251,9 +331,9 @@ function CmMarks({ length, up, side }: { length: number; up?: boolean; side?: bo
     }
   }
   return <g className="geo-marks"><path d={d} />{numbers}</g>
-}
+})
 
-function DegreeMarks({ r }: { r: number }) {
+const DegreeMarks = memo(({ r }: { r: number }) => {
   let d = ''
   const numbers: ReactNode[] = []
   for (let a = 0; a <= 180; a++) {
@@ -268,24 +348,10 @@ function DegreeMarks({ r }: { r: number }) {
     }
   }
   return <g className="geo-marks"><path d={`${d}M0 0v-26M-14 0h28M0 ${-r * 0.42}V${-r * 0.5}`} />{numbers}</g>
-}
-
-interface CompassProps {
-  g: Geo
-  name: string
-  color: string
-  moving: object
-  drawing: object
-  rotate: (p: XY) => ReactNode
-  resize: (p: XY) => ReactNode
-  close: (p: XY) => ReactNode
-  label: (p: XY, text: string) => ReactNode
-  handle: (name: string, icon: IconName, p: XY, does: object, angle?: number) => ReactNode
-}
+})
 
 /** The needle stands at 0,0 and the pencil at the end of the opening. */
-function Compass({ g, name, color, moving, drawing, rotate, resize, close, label, handle }: CompassProps) {
-  const r = g.size
+function compass(r: number, name: string, color: string, moving: object, { close, rotate, resize, pencil }: Parts): ReactNode {
   const leg = Math.max(340, r * 0.62)
   const top: XY = [r / 2, -Math.sqrt(leg ** 2 - (r / 2) ** 2)]
   // A point part of the way up one of the legs, moved outwards so that buttons do not cover each other.
@@ -302,8 +368,7 @@ function Compass({ g, name, color, moving, drawing, rotate, resize, close, label
       {rotate(top)}
       {close(on(0, 0.45, -24))}
       {resize(on(r, 0.62, 24))}
-      {handle('Draw with compass', 'pen', on(r, 0.28, 34), drawing, g.angle)}
-      {label([r / 2, 34], `${(r / CM).toFixed(1)} cm`)}
+      {pencil(on(r, 0.28, 34))}
     </>
   )
 }
