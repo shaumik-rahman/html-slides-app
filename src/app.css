@@ -273,14 +273,6 @@ dialog ul { margin: 0; padding-left: 20px; }
 .notes-window nav { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
 .notes-window nav button { min-width: 140px; min-height: 56px; }
 
-@page { size: 1920px 1080px; margin: 0; }
-@media print {
-  body:has(#print-root) > :not(#print-root) { display: none !important; }
-  #print-root { position: static; }
-  .print-page { break-after: page; break-inside: avoid; }
-  .print-page:last-child { break-after: auto; }
-}
-
 /* Each tool is a layer of its own: moving or turning it moves a finished picture and draws nothing. */
 .geo { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .geo > svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }

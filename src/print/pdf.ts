@@ -5,7 +5,7 @@ import { mathText, SLIDE_H, SLIDE_W } from '../stage/stage'
 import { baseText, guardText } from '../stage/styles'
 import { drawPages, type PageOptions } from './pages'
 
-const SCALE = 1.5
+const SCALE = 2
 const [WIDTH, HEIGHT] = [SLIDE_W * SCALE, SLIDE_H * SCALE]
 // Characters that XML does not allow, even escaped.
 const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g
@@ -90,8 +90,9 @@ function pdfOf(title: string, pictures: Uint8Array[]): Blob {
 }
 
 /**
- * The deck as a PDF made here, without the print window. Safari prints on A4
- * whatever page size a page asks for, which cuts slides off.
+ * The deck as a PDF made here, without the print window. There the paper size
+ * is the browser's or the printer's choice, which leaves white strips or cuts
+ * slides off.
  */
 export async function pdfFile(deck: Deck, options: PageOptions): Promise<Blob> {
   const root = document.createElement('div')

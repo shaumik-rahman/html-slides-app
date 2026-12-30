@@ -53,31 +53,6 @@ export async function drawPages(root: HTMLElement, deck: Deck, { indexes, ink, o
   return pages
 }
 
-/** Safari does not print on the page size that a page asks for. */
-export const printsWrong = /^((?!chrom|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent)
-
-/** Open the browser's print window with one slide on each page. */
-export async function printDeck(deck: Deck, options: PageOptions) {
-  const root = document.createElement('div')
-  root.id = 'print-root'
-  document.body.append(root)
-  const title = document.title
-  const tidy = () => {
-    window.removeEventListener('afterprint', tidy)
-    document.title = title
-    root.remove()
-  }
-  try {
-    await drawPages(root, deck, options)
-  } catch (e) {
-    tidy()
-    throw e
-  }
-  document.title = deck.title // the browser offers this as the file name
-  window.addEventListener('afterprint', tidy)
-  window.print()
-}
-
 /** "1-3, 7" as positions. Undefined if it cannot be read. */
 export function readRange(text: string, count: number): number[] | undefined {
   const latin = text.replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x9e6)).replace(/[–—]/g, '-')

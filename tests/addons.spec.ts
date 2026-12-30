@@ -144,7 +144,12 @@ test('a simulation is pasted from the AI, runs, and saves its state', async ({ p
 })
 
 test('built-in add-ons are pictures in the PDF', async ({ page }) => {
-  await page.addInitScript(() => { window.print = () => { (window as any).printed = true } })
+  // The pages are gone once the PDF is made, so look at them as they go.
+  await page.addInitScript(() => {
+    new MutationObserver((all) => all.forEach(({ removedNodes: [n] }) => {
+      if ((n as HTMLElement)?.id === 'print-root') (window as any).pages = [...(n as HTMLElement).querySelectorAll('.slide-host')].map((h) => h.shadowRoot?.innerHTML ?? h.innerHTML).join('')
+    })).observe(document, { childList: true, subtree: true })
+  })
   await open(page, withFile(deck(
     slide('s1', addon('calc', 'calculator') + addon('gas', 'simulation', '{"src":"gas-box"}', 'left:900px;top:200px;width:960px;height:760px')) +
     slide('s2', addon('model', 'model3d', '{"autoRotate":false}', 'left:120px;top:120px;width:900px;height:800px') + addon('empty', 'model3d', '{"describe":"a pump"}', 'left:1100px;top:120px;width:600px;height:800px')),
@@ -157,11 +162,14 @@ test('built-in add-ons are pictures in the PDF', async ({ page }) => {
   await page.screenshot({ path: 'test-results/model.png' })
   await page.getByRole('button', { name: 'Stop presenting' }).click()
   await menu(page, 'File', 'Save as PDF')
-  await page.getByRole('button', { name: 'Print 2 pages' }).click()
-  await page.waitForFunction(() => (window as any).printed, undefined, { timeout: 25000 })
-  for (const id of ['calc', 'gas', 'model']) await expect(page.locator(`#print-root #${id} img`)).toHaveCount(1)
-  await expect(page.locator('#print-root #empty')).toContainText('a pump')
-  await page.pdf({ path: 'test-results/addons.pdf', preferCSSPageSize: true, printBackground: true })
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save 2 pages' }).click()
+  await (await download).saveAs('test-results/addons.pdf')
+  const pictures = await page.evaluate(() => {
+    const doc = new DOMParser().parseFromString((window as any).pages, 'text/html')
+    return ['calc', 'gas', 'model', 'empty'].map((id) => doc.querySelectorAll(`#${id} img`).length)
+  })
+  expect(pictures).toEqual([1, 1, 1, 0])
 })
 
 test('the calculator also floats over the slide', async ({ page }) => {
@@ -278,4 +286,25 @@ test('a simulation waits while the pen is down, then goes on from the same place
   await page.waitForTimeout(1400)
   expect(await time()).toBeGreaterThan(held + 200)
   expect(Number(await n.getAttribute('data-jump'))).toBeLessThan(700)
+})
+
+test('the calculator takes fast typing by touch, but a trembling finger types once', async ({ page }) => {
+  await open(page, deck(slide('s1', addon('calc', 'calculator'))))
+  await present(page)
+  const one = frame(page, 'calc').getByRole('button', { name: '1', exact: true })
+  await expect(one).toBeVisible()
+  // What the browser sends for real touches.
+  await one.evaluate(async (b) => {
+    const { x, y } = b.getBoundingClientRect()
+    let pointerId = 10
+    for (const wait of [130, 130, 15, 300]) {
+      pointerId++
+      for (const name of ['pointerdown', 'pointerup', 'click']) {
+        b.dispatchEvent(new PointerEvent(name, { pointerId, pointerType: 'touch', clientX: x + 9, clientY: y + 9, detail: name === 'click' ? 1 : 0, bubbles: true, cancelable: true }))
+      }
+      await new Promise((done) => setTimeout(done, wait))
+    }
+  })
+  await tap(page, frameOf(page, 'calc'), frame(page, 'calc').getByRole('button', { name: 'Equals', exact: true }))
+  await expect(frame(page, 'calc').locator('.answer')).toHaveText('111')
 })

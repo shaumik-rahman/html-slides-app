@@ -86,6 +86,7 @@ test('the palm size is measured for a board', async ({ page }) => {
   const box = page.getByRole('dialog', { name: 'Palm size' })
   await h.swipe(8, [900, 400], [905, 400])
   await expect(box).toContainText('palm')
+  await page.waitForTimeout(150) // no hand is faster
   await h.swipe(32, [900, 400], [905, 400])
   await expect(box).toContainText('now erases')
   await box.getByRole('button', { name: 'Close' }).click()
@@ -254,4 +255,67 @@ test('moving and turning a geometry tool does not draw it again', async ({ page 
   const line = (await paths(page).first().boundingBox())!
   expect(line.y + line.height / 2).toBeCloseTo(704, 0)
   expect(line.height).toBeLessThan(10)
+})
+
+const middle = async (page: Page, name: string): Promise<[number, number]> => {
+  const box = (await tool(page, name).boundingBox())!
+  return [box.x + box.width / 2, box.y + box.height / 2]
+}
+/** Touches at these moments, in ms from the first; timed in the browser's own events. */
+const taps = async (page: Page, [x, y]: [number, number], ...gaps: number[]) => {
+  const { send } = await hand(page)
+  for (const gap of [0, ...gaps]) {
+    if (gap) await page.waitForTimeout(gap)
+    await send('touchStart', [{ id: 0, x: x + (gap ? 3 : 0), y }])
+    await send('touchEnd', [])
+  }
+}
+
+test('a touch that the board reports twice counts once', async ({ page }) => {
+  await present(page)
+  const settings = page.locator('.popup')
+  const pen = await middle(page, 'Pen')
+  // As two touches: the second would open the settings of the pen.
+  await taps(page, pen, 20)
+  await expect(tool(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(400)
+  await expect(settings).toHaveCount(0)
+  // A second touch that was meant does open them.
+  await taps(page, pen)
+  await expect(settings).toBeVisible()
+  await page.waitForTimeout(400)
+  // As a touch and a mouse: the second would close them again.
+  await taps(page, pen)
+  await expect(settings).toHaveCount(0)
+  await page.waitForTimeout(300)
+  await taps(page, pen)
+  await page.mouse.click(...pen)
+  await page.waitForTimeout(100)
+  await expect(settings).toBeVisible()
+  // Much later the mouse is a mouse again.
+  await page.waitForTimeout(700)
+  await page.mouse.click(...pen)
+  await expect(settings).toHaveCount(0)
+})
+
+test('quick dots are written, but not twice when the board is also a mouse', async ({ page }) => {
+  await present(page)
+  await tool(page, 'Pen').click()
+  await taps(page, [900, 500], 20)
+  await expect(paths(page)).toHaveCount(2)
+  await page.mouse.click(903, 500)
+  await page.waitForTimeout(100)
+  await expect(paths(page)).toHaveCount(2)
+})
+
+test('in the editor a trembling touch selects, and a double touch opens the text', async ({ page }) => {
+  await open(page, page1)
+  const box = (await main(page).locator('#a').boundingBox())!
+  const at: [number, number] = [box.x + 40, box.y + box.height / 2]
+  const typing = main(page).locator('[contenteditable]')
+  await taps(page, at, 15)
+  await page.waitForTimeout(600)
+  await expect(typing).toHaveCount(0)
+  await taps(page, at, 160)
+  await expect(typing).toHaveCount(1)
 })

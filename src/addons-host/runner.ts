@@ -1,6 +1,7 @@
 import type { AttachedFile, Deck } from '../deck/load'
 import bridge from './bridge.js?raw'
 import { pace } from './pace'
+import { oneTouch } from '../touch'
 
 /** Everything an add-on is started with. */
 export interface AddonSetup {
@@ -44,7 +45,7 @@ function sharpness(frame: HTMLIFrameElement): string {
 }
 
 const wrap = (page: string, before: string) =>
-  `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${before}${bridge}</script>${page.replace(/^\s*<!doctype[^>]*>/i, '')}`
+  `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${before}(${oneTouch})();${bridge}</script>${page.replace(/^\s*<!doctype[^>]*>/i, '')}`
 
 /** The address of a PhET simulation, or undefined if it is anything else. */
 export function phetUrl(address: unknown): string | undefined {
