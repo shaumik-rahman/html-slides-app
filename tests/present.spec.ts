@@ -86,7 +86,8 @@ test('every tool draws, the eraser takes one stroke, and undo stops at the start
   await drag(page, at(0.1, 0.6), at(0.4, 0.6))
   for (const [i, name] of ['Line', 'Arrow', 'Rectangle', 'Ellipse'].entries()) {
     await tool(page, 'Shapes').click()
-    await tool(page, name).click()
+    if (!i) await tool(page, 'Shapes').click() // the first touch takes the shape of last time
+    await page.locator('.popup').getByRole('button', { name }).first().click()
     await drag(page, at(0.1 + i * 0.2, 0.7), at(0.2 + i * 0.2, 0.85))
   }
   await expect(paths).toHaveCount(6)
@@ -102,9 +103,9 @@ test('every tool draws, the eraser takes one stroke, and undo stops at the start
   for (let i = 0; i < 7; i++) await tool(page, 'Undo').click()
   await expect(paths).toHaveCount(0)
   await expect(tool(page, 'Undo')).toBeDisabled()
-  await tool(page, 'More').click()
   await tool(page, 'Redo').click()
   await expect(paths).toHaveCount(1)
+  await tool(page, 'More').click()
   await tool(page, 'Hide writing').click()
   await expect(paths).toHaveCount(0)
   await tool(page, 'More').click()
@@ -155,7 +156,7 @@ test('board pages are added in the show and can be written on', async ({ page })
   }
   await tool(page, 'Add a board page').click()
   await tool(page, 'Black, grid').click()
-  await expect(page.getByRole('button', { name: 'All slides' })).toHaveText('2 / 3')
+  await expect(page.getByRole('button', { name: 'All slides' })).toHaveText('2')
   await expect(tool(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
   await drag(page, [300, 300], [600, 400])
   await page.screenshot({ path: 'test-results/board.png' })
@@ -268,6 +269,7 @@ test('the eraser can rub out part of a stroke, at the size that was set', async 
   await tool(page, 'Pen').click()
   await drag(page, at(0.1, 0.5), at(0.5, 0.5))
   await tool(page, 'Shapes').click()
+  await tool(page, 'Shapes').click()
   await tool(page, 'Rectangle').click()
   await drag(page, at(0.1, 0.6), at(0.5, 0.8))
   const whole = (await paths.first().boundingBox())!
@@ -297,7 +299,8 @@ test('the eraser can rub out part of a stroke, at the size that was set', async 
 test('every tool menu shows pictures that stay inside their buttons, and any colour can be used', async ({ page }) => {
   await open(page, two)
   await present(page)
-  for (const name of ['Eraser', 'Shapes', 'Colour', 'Add a board page', 'More']) {
+  await tool(page, 'Pen').click()
+  for (const name of ['Pen', 'Eraser', 'Add a board page', 'More']) {
     await tool(page, name).click()
     await expect(page.locator('.popup')).toBeVisible()
     await page.screenshot({ path: `test-results/menu-${name}.png` })
@@ -310,7 +313,9 @@ test('every tool menu shows pictures that stay inside their buttons, and any col
     })
     expect(bad, name).toBe(0)
   }
-  await tool(page, 'Colour').click()
+  await tool(page, 'Pen').click()
+  await tool(page, 'Pen').click()
+  await tool(page, 'Change these presets').click()
   await page.getByLabel('Any other colour').fill('#123456')
   await expect(tool(page, 'Pen')).toHaveAttribute('aria-pressed', 'true')
   const s = await boxOf(page, '#s1')

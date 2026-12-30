@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { hold } from '../stage/swipe'
 import { SLIDE_H, SLIDE_W } from '../stage/styles'
 import { InkLayer } from './InkLayer'
 import { type Area, areaOf, drawStroke, join, liveCanvas } from './live'
 import { cut, type LineType, type Point, type Stroke, type Tool, touches, widthOf } from './strokes'
 
-export type Mode = 'pointer' | 'eraser' | 'laser' | 'pencil' | Exclude<Tool, 'path'>
+export type Mode = 'pointer' | 'select' | 'eraser' | 'laser' | 'pencil' | Exclude<Tool, 'path'>
 /** `whole` rubs out a complete stroke at a touch; otherwise only what is under the eraser goes. */
 export interface Eraser { whole: boolean; radius: number }
 export interface Look { color: string; size: number; line?: LineType }
@@ -210,7 +211,7 @@ export function InkPad(props: Props) {
 
     const down = (e: PointerEvent) => {
       const now = latest.current
-      if (now.mode === 'pointer') return
+      if (now.mode === 'pointer' || now.mode === 'select') return
       e.preventDefault()
       // The browser calls the first touch of its kind "primary". If an earlier one still
       // seems to be down, its end was lost, and waiting for it would stop every tool.
@@ -224,6 +225,10 @@ export function InkPad(props: Props) {
         if (!penSeen) now.onPen()
         penSeen = true
         palmUp(false)
+      }
+      if (hold.on && e.pointerType === 'touch') {
+        fingersDown.set(e.pointerId, { p: pointOf(e), size: sizeOf(e) })
+        return
       }
       if (ignored(e) || (e.pointerType === 'mouse' && e.button !== 0)) return tellBusy()
       const p = pointOf(e)
@@ -266,6 +271,7 @@ export function InkPad(props: Props) {
       if (finger) {
         finger.p = pointOf(e)
         finger.size = Math.max(finger.size, sizeOf(e))
+        if (hold.on) return
         if (active?.id === e.pointerId && !palm && performance.now() - active.at < PALM_GROWS_MS) {
           const ids = palmAt(e.pointerId)
           if (ids) {
@@ -322,16 +328,25 @@ export function InkPad(props: Props) {
       pointerleave: () => { hover = undefined; redraw() },
     }
     for (const name in on) el.addEventListener(name, on[name] as EventListener)
+    const release = hold.watch((held) => {
+      if (held) {
+        if (active?.type === 'touch') drop()
+        palmUp(false)
+      } else if (fingersDown.size >= PALM_POINTS && latest.current.palm) palmDown([...fingersDown.keys()], false) // it was a palm after all
+      redraw()
+      tellBusy()
+    })
     redraw()
     return () => {
       cancelAnimationFrame(frame)
+      release()
       if (busy) latest.current.onBusy?.(false)
       for (const name in on) el.removeEventListener(name, on[name] as EventListener)
     }
   }, [])
 
   return (
-    <div className="ink-pad" data-mode={mode} ref={pad} onContextMenu={(e) => mode !== 'pointer' && e.preventDefault()}>
+    <div className="ink-pad" data-mode={mode} ref={pad} onContextMenu={(e) => mode !== 'pointer' && mode !== 'select' && e.preventDefault()}>
       <InkLayer strokes={draft ?? strokes} />
       <canvas ref={canvas} hidden />
     </div>

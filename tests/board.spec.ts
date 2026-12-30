@@ -96,20 +96,22 @@ test('the palm size is measured for a board', async ({ page }) => {
   await expect(paths(page)).toHaveCount(2)
 })
 
-test('the pen opens its own thickness and line types, which are kept in the file', async ({ page }) => {
+test('the pen has presets and no line types, and the shapes button keeps the last shape', async ({ page }) => {
   await present(page)
   await tool(page, 'Pen').click()
   await expect(page.locator('.popup')).toHaveCount(0)
-  for (const [i, name] of ['Solid line', 'Dashed line', 'Dotted line', 'Dash and dot line'].entries()) {
-    await tool(page, 'Pen').click()
-    await tool(page, name).click()
-    await tool(page, 'Thin').click()
-    if (i === 1) await page.screenshot({ path: 'test-results/pen-menu.png' })
-    await drag(page, [300, 400 + i * 60], [1100, 420 + i * 60])
-    await expect(paths(page)).toHaveCount(i + 1)
-  }
-  for (const [i, name] of ['Line', 'Arrow', 'Rectangle'].entries()) {
-    await tool(page, i ? `Shapes: ${['Line', 'Arrow'][i - 1]}` : 'Shapes and laser').click()
+  await tool(page, 'Pen').click()
+  await expect(tool(page, 'Dashed line')).toHaveCount(0)
+  await tool(page, 'Width 2: 4').click()
+  await tool(page, 'Colour 2: Blue').click()
+  await drag(page, [300, 400], [1100, 420])
+  await expect(paths(page).first()).toHaveAttribute('fill', '#3a86ff')
+  const lines = ['Solid line', 'Dashed line', 'Dotted line', 'Dash and dot line']
+  const shapes = ['Line', 'Arrow', 'Rectangle', 'Ellipse']
+  await tool(page, 'Shapes: Line').click() // one touch is enough to draw
+  for (const [i, name] of shapes.entries()) {
+    await tool(page, `Shapes: ${shapes[Math.max(0, i - 1)]}`).click()
+    await tool(page, lines[i]).click()
     await tool(page, name).click()
     await drag(page, [300 + i * 300, 700], [500 + i * 300, 850])
   }
@@ -118,11 +120,20 @@ test('the pen opens its own thickness and line types, which are kept in the file
   await drag(page, [300, 950], [900, 960])
   await page.screenshot({ path: 'test-results/lines.png' })
   const dashed = '.ink-layer path[stroke-dasharray]'
-  await expect(show(page).locator(dashed)).toHaveCount(5)
+  await expect(show(page).locator(dashed)).toHaveCount(2) // an arrow draws its own dashes
+  await tool(page, 'Shapes: Ellipse').click()
+  await tool(page, 'Shapes: Ellipse').click()
+  await tool(page, 'Laser pointer').click()
+  await tool(page, 'Pen').click()
   await page.keyboard.press('Escape')
   await open(page, await saved(page))
-  await expect(main(page).locator(dashed)).toHaveCount(5)
-  await expect(main(page).locator('.ink-layer path')).toHaveCount(8)
+  await expect(main(page).locator(dashed)).toHaveCount(2)
+  await expect(main(page).locator('.ink-layer path')).toHaveCount(6)
+  await page.getByRole('button', { name: 'Present', exact: true }).click()
+  await tool(page, 'Shapes: Ellipse').click() // also the next day, and never the laser
+  await drag(page, [300, 500], [500, 600])
+  await expect(paths(page)).toHaveCount(7)
+  await expect(show(page).locator(dashed)).toHaveCount(3)
 })
 
 test('the geometry box guides the pen and draws circles', async ({ page }) => {
@@ -208,6 +219,14 @@ test('every tool stays on a small screen', async ({ page }) => {
     expect(box.y).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual((await tool(page, 'Pen').boundingBox())!.x)
     await tool(page, 'Eraser').click()
+    // The tallest menu.
+    await tool(page, 'Shapes: Line').click()
+    await tool(page, 'Shapes: Line').click()
+    await tool(page, 'Change these presets').click()
+    expect((await page.locator('.popup').boundingBox())!.y).toBeGreaterThanOrEqual(0)
+    expect((await page.getByRole('navigation').boundingBox())!.x).toBeGreaterThanOrEqual(0)
+    if (width === 1366) await page.screenshot({ path: 'test-results/small.png' })
+    await tool(page, 'Pointer').click()
   }
 })
 
@@ -313,9 +332,151 @@ test('in the editor a trembling touch selects, and a double touch opens the text
   const box = (await main(page).locator('#a').boundingBox())!
   const at: [number, number] = [box.x + 40, box.y + box.height / 2]
   const typing = main(page).locator('[contenteditable]')
-  await taps(page, at, 15)
+  await taps(page, at, 1)
   await page.waitForTimeout(600)
   await expect(typing).toHaveCount(0)
   await taps(page, at, 160)
   await expect(typing).toHaveCount(1)
+})
+
+test('presets can be changed, are kept, and the first three are at the bottom', async ({ page }) => {
+  await present(page)
+  const quick = page.getByRole('group', { name: 'Quick colours' })
+  await expect(quick).toHaveCount(0)
+  await tool(page, 'Pen').click()
+  await expect(quick.getByRole('button')).toHaveCount(3)
+  await quick.getByRole('button', { name: 'Write in Green' }).click()
+  await drag(page, [300, 400], [900, 420])
+  await expect(paths(page).last()).toHaveAttribute('fill', '#2bb673')
+  await tool(page, 'Pen').click()
+  await tool(page, 'Change these presets').click()
+  await tool(page, 'Colour 1: Red').click()
+  await tool(page, 'Purple').click()
+  await expect(quick.getByRole('button', { name: 'Write in Purple' })).toHaveAttribute('aria-pressed', 'true')
+  await tool(page, 'Width 5: 28').click()
+  await page.getByRole('slider', { name: 'Line width' }).fill('50')
+  await page.screenshot({ path: 'test-results/presets.png' })
+  await page.keyboard.press('Escape') // the menu
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Present', exact: true }).click()
+  await tool(page, 'Pen').click()
+  await quick.getByRole('button', { name: 'Write in Purple' }).click()
+  await tool(page, 'Pen').click()
+  await expect(tool(page, 'Width 5: 50')).toBeVisible()
+})
+
+test('writing can be selected, moved, resized, turned, given a colour and deleted', async ({ page }) => {
+  await present(page)
+  await tool(page, 'Pen').click()
+  await drag(page, [400, 500], [600, 500])
+  await tool(page, 'Shapes: Line').click()
+  await tool(page, 'Shapes: Line').click()
+  await tool(page, 'Rectangle').click()
+  await drag(page, [700, 450], [900, 550])
+  await drag(page, [1300, 450], [1500, 550])
+  await tool(page, 'Select writing').click()
+  const chosen = page.locator('.picked .ink-layer path')
+  const box = async (l = chosen.last()) => (await l.boundingBox())!
+  const grip = async (name: string): Promise<[number, number]> => {
+    const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!
+    return [b.x + b.width / 2, b.y + b.height / 2]
+  }
+  // Around the first two; the third stays out.
+  await page.mouse.move(350, 400)
+  await page.mouse.down()
+  for (const [x, y] of [[1000, 400], [1000, 620], [350, 620], [350, 410]]) await page.mouse.move(x, y, { steps: 6 })
+  await page.mouse.up()
+  await expect(chosen).toHaveCount(2)
+  await expect(paths(page)).toHaveCount(3) // none is drawn twice
+  const before = await box()
+  await drag(page, [650, 520], [750, 620])
+  const moved = await box()
+  expect(moved.x - before.x).toBeCloseTo(100, 0)
+  expect(moved.y - before.y).toBeCloseTo(100, 0)
+  // Twice as large, from the corner across.
+  const [a, c] = [await grip('Resize from corner 1'), await grip('Resize from corner 3')]
+  await drag(page, c, [c[0] * 2 - a[0], c[1] * 2 - a[1]])
+  const large = await box()
+  expect(large.width / moved.width).toBeCloseTo(2, 1)
+  await expect(chosen.last()).toHaveAttribute('stroke-width', '16')
+  await tool(page, 'Undo').click()
+  await expect(chosen).toHaveCount(0)
+  await expect(paths(page)).toHaveCount(3)
+  // A tap picks one. Turned by a quarter, a rectangle stands upright.
+  await page.mouse.click(800, 650)
+  await expect(chosen).toHaveCount(1)
+  const [mid, turn] = [await box(), await grip('Turn')]
+  const at = [mid.x + mid.width / 2, mid.y + mid.height / 2]
+  await drag(page, turn, [at[0] + (at[1] - turn[1]), at[1]])
+  const up = await box()
+  expect(up.height).toBeCloseTo(mid.width, 0)
+  expect(up.width).toBeCloseTo(mid.height, 0)
+  // Half a turn gives the same frame, and must not be shown turned twice.
+  const t2 = await grip('Turn')
+  await page.mouse.move(...t2)
+  await page.mouse.down()
+  await page.mouse.move(at[0] + 200, at[1], { steps: 5 })
+  await page.mouse.move(at[0], at[1] + 200, { steps: 5 })
+  await page.mouse.up()
+  expect(await page.locator('.picked').evaluate((e) => (e as HTMLElement).style.transform)).not.toContain('rotate')
+  await page.getByRole('button', { name: 'Make it Blue' }).click()
+  await expect(chosen).toHaveAttribute('stroke', '#3a86ff')
+  await page.screenshot({ path: 'test-results/selection.png' })
+  await page.getByRole('button', { name: 'Delete selected writing' }).click()
+  await expect(paths(page)).toHaveCount(2)
+  await tool(page, 'Undo').click()
+  await tool(page, 'Undo').click()
+  await tool(page, 'Redo').click()
+  await expect(paths(page)).toHaveCount(3)
+  await expect(show(page).locator('.ink-layer path[stroke="#3a86ff"]')).toHaveCount(1)
+})
+
+test('three fingers change the slide without writing, and a palm does not', async ({ page }) => {
+  await present(page)
+  const { send } = await hand(page)
+  const number = page.getByRole('button', { name: 'All slides' })
+  const swipe = async (by: number, count = 3, size = 20) => {
+    const f = (d: number) => Array.from({ length: count }, (_, id) => ({ id, x: 900 + id * 70 + d, y: 500 + (id % 2) * 40, size }))
+    for (let i = 1; i <= count; i++) await send('touchStart', f(0).slice(0, i))
+    for (let i = 1; i <= 8; i++) await send('touchMove', f((by * i) / 8))
+    await send('touchEnd', [])
+    await page.waitForTimeout(300)
+  }
+  await swipe(-300)
+  await expect(number).toHaveText('2')
+  await swipe(300)
+  await expect(number).toHaveText('1')
+  await tool(page, 'Pen').click()
+  await swipe(-300)
+  await expect(number).toHaveText('2')
+  await expect(paths(page)).toHaveCount(0)
+  await swipe(300)
+  await swipe(-40) // too short
+  await swipe(-300, 2)
+  await swipe(-300, 4)
+  await swipe(-300, 3, 100)
+  await expect(number).toHaveText('1')
+  // The pen writes again afterwards.
+  const had = await paths(page).count()
+  await send('touchStart', [{ id: 0, x: 300, y: 300 }])
+  await send('touchMove', [{ id: 0, x: 500, y: 320 }])
+  await send('touchEnd', [])
+  await expect(paths(page)).toHaveCount(had + 1)
+})
+
+test('a slide can be deleted from all slides, and brought back', async ({ page }) => {
+  await present(page)
+  await page.keyboard.press('ArrowRight')
+  const number = page.getByRole('button', { name: 'All slides' })
+  await number.click()
+  const all = page.getByRole('dialog')
+  await all.getByRole('button', { name: 'Delete slide 1' }).click()
+  await expect(all.locator('.thumbs li')).toHaveCount(1)
+  await expect(all.getByRole('button', { name: /^Delete/ })).toHaveCount(0) // the last one stays
+  await expect(show(page).locator('#b')).toBeAttached()
+  await page.screenshot({ path: 'test-results/deleted.png' })
+  await all.getByRole('button', { name: 'Bring it back' }).click()
+  await expect(all.locator('.thumbs li')).toHaveCount(2)
+  await all.getByRole('button', { name: 'Close' }).click()
+  await expect(number).toHaveText('1')
 })

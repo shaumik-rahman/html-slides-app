@@ -200,13 +200,14 @@ function firm(s: Stroke): Point[] {
   })
 }
 
-function edgePoints(s: Stroke): Point[] {
+/** The points along a stroke. An ellipse gets `parts` of them. */
+export function edgePoints(s: Stroke, parts = 32): Point[] {
   if (s.tool !== 'rect' && s.tool !== 'ellipse') return s.points
   const [x0, y0] = s.points[0]
   const [x1, y1] = s.points.at(-1)!
   if (s.tool === 'rect') return [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [x0, y0, 0]]
-  return Array.from({ length: 33 }, (_, i): Point => {
-    const t = (i / 32) * 2 * Math.PI
+  return Array.from({ length: parts + 1 }, (_, i): Point => {
+    const t = (i / parts) * 2 * Math.PI
     return [(x0 + x1) / 2 + ((x1 - x0) / 2) * Math.cos(t), (y0 + y1) / 2 + ((y1 - y0) / 2) * Math.sin(t), 0]
   })
 }

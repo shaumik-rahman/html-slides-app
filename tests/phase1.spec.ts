@@ -207,10 +207,10 @@ test('on-screen buttons, thumbnails and copied instructions work', async ({ page
   await page.getByRole('button', { name: 'Next' }).click()
   await page.keyboard.press(' ') // the tapped button must not swallow the space bar
   await page.keyboard.press(' ')
-  await expect(page.getByRole('button', { name: 'All slides' })).toHaveText('3 / 3')
+  await expect(page.getByRole('button', { name: 'All slides' })).toHaveText('3')
   await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled()
   await page.getByRole('button', { name: 'All slides' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Slide 1' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Slide 1', exact: true }).click()
   await expect(page.locator('.present #s1-title').first()).toBeVisible()
   await page.getByRole('button', { name: 'Stop presenting' }).click()
   await expect(page.locator('.present')).toHaveCount(0)

@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef } from 'react'
 import type { Deck } from '../deck/load'
 import { InkLayer } from '../ink/InkLayer'
+import { Icon } from '../ui'
 import { SLIDE_W, Stage } from './stage'
 
 interface StillProps { deck: Deck; index: number }
@@ -49,9 +50,10 @@ interface Props {
   current: number
   onPick: (index: number) => void
   onMove?: (from: number, to: number) => void
+  onDelete?: (index: number) => void
 }
 
-export function Thumbnails({ deck, current, onPick, onMove }: Props) {
+export function Thumbnails({ deck, current, onPick, onMove, onDelete }: Props) {
   const list = useRef<HTMLOListElement>(null)
   const dragged = useRef<number>(undefined)
   useEffect(() => {
@@ -77,6 +79,9 @@ export function Thumbnails({ deck, current, onPick, onMove }: Props) {
             <span>{i + 1}</span>
             <Still deck={deck} index={i} />
           </button>
+          {onDelete && deck.slides.length > 1 && (
+            <button className="delete" onClick={() => onDelete(i)} aria-label={`Delete slide ${i + 1}`} title={`Delete slide ${i + 1}`}><Icon name="trash" /></button>
+          )}
         </li>
       ))}
     </ol>
